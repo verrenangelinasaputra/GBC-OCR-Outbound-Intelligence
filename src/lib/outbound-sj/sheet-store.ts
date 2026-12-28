@@ -91,6 +91,10 @@ async function ensureTab(sheets: ReturnType<typeof google.sheets>, sheetId: stri
   markTabSetupCached(cacheKey);
 }
 
+function sheetRowsHaveData(rows: string[][]): boolean {
+  return rows.some((row) => row.some((cell) => String(cell ?? "").trim()));
+}
+
 async function writeOutboundSjSheet(
   sheets: ReturnType<typeof google.sheets>,
   sheetId: string,
@@ -98,6 +102,9 @@ async function writeOutboundSjSheet(
   docs: OutboundSjDocument[],
   priorRowCount?: number
 ): Promise<void> {
+  if (!docs.length && (priorRowCount ?? 0) > 1) {
+    throw new Error("Penulisan sheet dibatalkan agar data surat keluar yang ada tidak terhapus.");
+  }
   const rows = [Array.from(HEADERS), ...outboundSjDocumentsToSheetRows(docs)];
   await replaceSheetRows(sheets, sheetId, tab, rows, OUTBOUND_SJ_LAST_COLUMN, priorRowCount);
 }
@@ -119,6 +126,9 @@ async function fetchOutboundSjDocuments(): Promise<OutboundSjDocument[]> {
     for (let i = 0; i < dataRows.length; i += 1) {
       const parsed = parseLegacyOutboundSjRow(i + 2, dataRows[i] ?? []);
       if (parsed) docs.push(parsed);
+    }
+    if (!docs.length && sheetRowsHaveData(dataRows)) {
+      throw new Error("Gagal membaca data surat keluar. Sheet tidak diubah.");
     }
     await writeOutboundSjSheet(sheets, sheetId, tab, docs, values.length);
   }

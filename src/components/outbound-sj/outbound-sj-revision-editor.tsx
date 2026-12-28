@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { calculateOutboundSjJumlah, withCalculatedOutboundSjJumlah } from "@/lib/outbound-sj/qty";
 import type { OutboundSjDocument, OutboundSjHeader, OutboundSjLine } from "@/lib/outbound-sj/types";
 
 export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
@@ -16,13 +17,24 @@ export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
     kepada: doc.kepada,
     alamat: doc.alamat,
   });
-  const [lines, setLines] = useState<OutboundSjLine[]>(() => doc.lines.map((l) => ({ ...l, unavailable: false })));
+  const [lines, setLines] = useState<OutboundSjLine[]>(() =>
+    doc.lines.map((l) => withCalculatedOutboundSjJumlah({ ...l, unavailable: false }))
+  );
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   function patchLine(index: number, patch: Partial<OutboundSjLine>) {
-    setLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+    setLines((prev) =>
+      prev.map((l, i) => {
+        if (i !== index) return l;
+        const next = { ...l, ...patch };
+        if (patch.banyaknya !== undefined || patch.isi !== undefined) {
+          next.jumlah = calculateOutboundSjJumlah(next.banyaknya, next.isi);
+        }
+        return next;
+      })
+    );
   }
 
   async function saveAndResubmit() {
@@ -138,13 +150,32 @@ export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
         {lines.map((line, i) => (
           <li key={i} className="rounded-lg border border-amber-100 bg-white p-3 text-sm">
             <p className="font-medium text-slate-900">{line.namaBarang || `Baris ${i + 1}`}</p>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid gap-2 sm:grid-cols-4">
+              <label className="block text-xs text-slate-600">
+                Banyaknya
+                <input
+                  className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+                  value={line.banyaknya}
+                  placeholder="Contoh: 120 DUS"
+                  onChange={(e) => patchLine(i, { banyaknya: e.target.value })}
+                />
+              </label>
+              <label className="block text-xs text-slate-600">
+                Isi
+                <input
+                  className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+                  value={line.isi}
+                  placeholder="Contoh: 30 PCS"
+                  onChange={(e) => patchLine(i, { isi: e.target.value })}
+                />
+              </label>
               <label className="block text-xs text-slate-600">
                 Jumlah
                 <input
-                  className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+                  className="mt-1 w-full rounded border border-slate-300 bg-slate-50 px-2 py-1 text-slate-700"
                   value={line.jumlah}
-                  onChange={(e) => patchLine(i, { jumlah: e.target.value })}
+                  placeholder="banyaknya × isi"
+                  readOnly
                 />
               </label>
               <label className="block text-xs text-slate-600">

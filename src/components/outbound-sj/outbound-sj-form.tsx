@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { calculateOutboundSjJumlah } from "@/lib/outbound-sj/qty";
 import type { OutboundSjLine } from "@/lib/outbound-sj/types";
 import type { SkuMasterRekapSkusRow } from "@/lib/sku-master/types";
 import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
@@ -144,17 +145,35 @@ export function OutboundSjForm() {
           <a href="/skus" className="text-blue-600 hover:underline">
             Rekap SKUS
           </a>
-          . Banyaknya, isi, jumlah, dan keterangan tetap diisi manual.
+          . Isi banyaknya dan isi per kemasan; jumlah dihitung otomatis.
         </p>
         {catalogError && <p className="text-sm text-red-600">{catalogError}</p>}
         {lines.map((line, index) => (
           <div
             key={index}
-            className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-6"
+            className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-4"
           >
-            <MiniField label="Banyaknya" value={line.banyaknya} onChange={(v) => patchLine(index, "banyaknya", v)} />
-            <MiniField label="Isi" value={line.isi} onChange={(v) => patchLine(index, "isi", v)} />
-            <div className="sm:col-span-2">
+            <MiniField
+              label="Banyaknya"
+              value={line.banyaknya}
+              placeholder="Contoh: 120 DUS"
+              onChange={(v) => patchLine(index, "banyaknya", v)}
+            />
+            <MiniField
+              label="Isi"
+              value={line.isi}
+              placeholder="Contoh: 30 PCS"
+              onChange={(v) => patchLine(index, "isi", v)}
+            />
+            <MiniField
+              label="Jumlah"
+              value={line.jumlah}
+              placeholder="banyaknya × isi"
+              readOnly
+              onChange={() => undefined}
+            />
+            <MiniField label="Keterangan" value={line.keterangan} onChange={(v) => patchLine(index, "keterangan", v)} />
+            <div className="sm:col-span-4">
               <SkusNamaBarangSelect
                 catalog={catalog}
                 loading={catalogLoading}
@@ -169,8 +188,6 @@ export function OutboundSjForm() {
                 }
               />
             </div>
-            <MiniField label="Jumlah" value={line.jumlah} onChange={(v) => patchLine(index, "jumlah", v)} />
-            <MiniField label="Keterangan" value={line.keterangan} onChange={(v) => patchLine(index, "keterangan", v)} />
           </div>
         ))}
       </section>
@@ -189,7 +206,11 @@ export function OutboundSjForm() {
   function patchLine(index: number, key: keyof OutboundSjLine, value: string) {
     setLines((prev) => {
       const next = [...prev];
-      next[index] = { ...next[index], [key]: value };
+      const current = { ...next[index], [key]: value };
+      if (key === "banyaknya" || key === "isi") {
+        current.jumlah = calculateOutboundSjJumlah(current.banyaknya, current.isi);
+      }
+      next[index] = current;
       return next;
     });
   }
@@ -225,18 +246,26 @@ function MiniField({
   value,
   onChange,
   className = "",
+  placeholder,
+  readOnly = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   className?: string;
+  placeholder?: string;
+  readOnly?: boolean;
 }) {
   return (
     <label className={`block text-xs text-slate-600 ${className}`}>
       {label}
       <input
-        className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+        className={`mt-0.5 w-full rounded border border-slate-300 px-2 py-1.5 text-sm ${
+          readOnly ? "bg-slate-50 text-slate-700" : ""
+        }`}
         value={value}
+        placeholder={placeholder}
+        readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
       />
     </label>

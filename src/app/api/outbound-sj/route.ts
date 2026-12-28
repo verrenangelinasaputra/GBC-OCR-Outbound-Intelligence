@@ -1,6 +1,7 @@
 import { jsonError, requireApiSession } from "@/lib/api/auth-context";
 import { canAccessOutboundCabang, canAccessOutboundUtama } from "@/lib/outbound-sj/access";
 import { createOutboundSjDocument, listOutboundSjDocuments } from "@/lib/outbound-sj/sheet-store";
+import { withCalculatedOutboundSjJumlah } from "@/lib/outbound-sj/qty";
 import type { OutboundSjCreateInput, OutboundSjLine } from "@/lib/outbound-sj/types";
 import { hasPermission } from "@/lib/rbac/permissions";
 
@@ -8,7 +9,7 @@ function parseLines(raw: unknown): OutboundSjLine[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((item) => {
     const o = item as Record<string, unknown>;
-    return {
+    return withCalculatedOutboundSjJumlah({
       banyaknya: String(o.banyaknya ?? ""),
       isi: String(o.isi ?? ""),
       namaBarang: String(o.namaBarang ?? ""),
@@ -16,7 +17,7 @@ function parseLines(raw: unknown): OutboundSjLine[] {
       keterangan: String(o.keterangan ?? ""),
       skuLengkap: String(o.skuLengkap ?? ""),
       skus: String(o.skus ?? ""),
-    };
+    });
   });
 }
 
