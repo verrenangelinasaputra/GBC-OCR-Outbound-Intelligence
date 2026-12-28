@@ -3,6 +3,7 @@ import { canAccessOutboundUtama } from "@/lib/outbound-sj/access";
 import { uploadOutboundSkulSuratKeluarToDrive } from "@/lib/outbound-sj/drive-export";
 import { getOutboundSjDocument, updateOutboundSjSkulLines } from "@/lib/outbound-sj/sheet-store";
 import { applyCompleteSkulNames } from "@/lib/outbound-sj/skul-names";
+import { notifyOutboundSjTelegram } from "@/lib/services/outbound-sj-telegram-notify";
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -27,6 +28,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const lines = await applyCompleteSkulNames(doc.lines, patches);
     const drive = await uploadOutboundSkulSuratKeluarToDrive({ ...doc, lines, status: "SKUL" });
     const updated = await updateOutboundSjSkulLines(id, lines, { skulDriveUrl: drive.fileUrl });
+    try {
+      await notifyOutboundSjTelegram({
+        doc: updated,
+        stage: "finalisasi_update",
+        driveUrl: drive.fileUrl,
+      });
+    } catch (err) {
+      console.error("[telegram] notifyOutboundSjTelegram finalisasi_update", err);
+    }
     return Response.json({ document: updated, drive });
   } catch (e) {
     return jsonError(e);

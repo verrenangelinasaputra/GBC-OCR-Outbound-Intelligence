@@ -13,6 +13,7 @@ import {
 import { applyCompleteSkulNames } from "@/lib/outbound-sj/skul-names";
 import type { OutboundSjHeader, OutboundSjLinePatch } from "@/lib/outbound-sj/types";
 import { hasPermission } from "@/lib/rbac/permissions";
+import { notifyOutboundSjTelegram } from "@/lib/services/outbound-sj-telegram-notify";
 
 function parseHeader(raw: unknown): Partial<OutboundSjHeader> | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -70,6 +71,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
         lines: completeLines,
         header,
       });
+      try {
+        await notifyOutboundSjTelegram({
+          doc,
+          stage: "finalisasi",
+          driveUrl: drive.fileUrl,
+        });
+      } catch (err) {
+        console.error("[telegram] notifyOutboundSjTelegram finalisasi", err);
+      }
       return Response.json({ document: doc, drive, decision: "approve" });
     }
 
@@ -83,6 +93,16 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
         revisionDriveUrl: drive.fileUrl,
         header,
       });
+      try {
+        await notifyOutboundSjTelegram({
+          doc,
+          stage: "revisi",
+          driveUrl: drive.fileUrl,
+          revisionSequence: nextSeq,
+        });
+      } catch (err) {
+        console.error("[telegram] notifyOutboundSjTelegram revisi", err);
+      }
       return Response.json({ document: doc, drive, decision: "revise", revisionSequence: nextSeq });
     }
 

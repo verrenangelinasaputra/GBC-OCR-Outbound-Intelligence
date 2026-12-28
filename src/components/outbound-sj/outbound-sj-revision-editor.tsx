@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { SUPPLIER_GUDANG_OPTIONS } from "@/lib/config/supplier-gudang";
 import { calculateOutboundSjJumlah, withCalculatedOutboundSjJumlah } from "@/lib/outbound-sj/qty";
 import type { OutboundSjDocument, OutboundSjHeader, OutboundSjLine } from "@/lib/outbound-sj/types";
 
@@ -82,13 +82,13 @@ export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
       ) : null}
       <div className="mt-3 grid gap-3 rounded-lg border border-amber-100 bg-white p-3 sm:grid-cols-2">
         <label className="block text-xs text-slate-600">
-          Gudang
+          Gudang / Customer
           <select
             className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
             value={header.gudang}
             onChange={(e) => setHeader((prev) => ({ ...prev, gudang: e.target.value }))}
           >
-            {SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.map((gudang) => (
+            {SUPPLIER_GUDANG_OPTIONS.map((gudang) => (
               <option key={gudang} value={gudang}>
                 {gudang}
               </option>

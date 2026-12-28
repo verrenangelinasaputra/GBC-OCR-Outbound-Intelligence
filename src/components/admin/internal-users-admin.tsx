@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AppModule } from "@/lib/rbac/modules";
 import { portalModulesFromCells } from "@/lib/rbac/portal-module-access";
-import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { SUPPLIER_GUDANG_OPTIONS } from "@/lib/config/supplier-gudang";
 import { StatusBadge } from "@/components/ui/status-badge";
 
 type AdminUser = {
@@ -323,9 +323,9 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
                   Gudang Utama — Pengecekkan Gudang Utama, Daftar Surat Keluar (SKUL)
                 </label>
               </div>
-              <p className="mt-3 text-xs text-slate-500">Nama gudang (filter data)</p>
+              <p className="mt-3 text-xs text-slate-500">Nama gudang / Customer (filter data)</p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.map((g) => (
+                {SUPPLIER_GUDANG_OPTIONS.map((g) => (
                   <label key={g} className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox"

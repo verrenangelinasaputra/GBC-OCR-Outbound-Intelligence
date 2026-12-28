@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOutboundDestination, SUPPLIER_GUDANG_OPTIONS } from "@/lib/config/supplier-gudang";
 import {
   OUTBOUND_DRIVE_FINALISASI_FOLDER,
   OUTBOUND_DRIVE_PENGECEKKAN_FOLDER,
@@ -16,5 +17,12 @@ describe("outbound drive folders", () => {
       "pengecekkan"
     );
     expect(outboundDriveStageForFileName("SURAT KELUAR_2026-11-17_1234_Gudang Karanggan.png")).toBe("finalisasi");
+  });
+
+  it("accepts Customer as an outbound Drive destination", () => {
+    expect(SUPPLIER_GUDANG_OPTIONS).toContain("Customer");
+    expect(isOutboundDestination("Customer")).toBe(true);
+    expect(isOutboundDestination("Gudang Karanggan")).toBe(true);
+    expect(isOutboundDestination("Unknown")).toBe(false);
   });
 });

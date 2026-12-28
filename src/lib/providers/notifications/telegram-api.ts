@@ -5,11 +5,17 @@ export function getTelegramBotToken(): string | null {
   return token || null;
 }
 
+function resolveSendToken(explicit?: string): string | null {
+  const token = explicit?.trim() || getTelegramBotToken();
+  return token || null;
+}
+
 export async function sendTelegramMessage(params: {
   chatId: string;
   text: string;
+  token?: string;
 }): Promise<TelegramSendResult> {
-  const token = getTelegramBotToken();
+  const token = resolveSendToken(params.token);
   if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN kosong" };
 
   const chatId = params.chatId.trim();
@@ -33,6 +39,44 @@ export async function sendTelegramMessage(params: {
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "sendMessage gagal" };
+  }
+}
+
+export async function sendTelegramPhoto(params: {
+  chatId: string;
+  photo: Buffer;
+  fileName: string;
+  caption?: string;
+  token?: string;
+}): Promise<TelegramSendResult> {
+  const token = resolveSendToken(params.token);
+  if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN kosong" };
+
+  const chatId = params.chatId.trim();
+  if (!chatId || !params.photo.length) return { ok: false, error: "chatId atau foto kosong" };
+
+  try {
+    const form = new FormData();
+    form.set("chat_id", chatId);
+    form.set(
+      "photo",
+      new Blob([new Uint8Array(params.photo)], { type: "image/png" }),
+      params.fileName.trim() || "surat-keluar.png"
+    );
+    const caption = params.caption?.trim();
+    if (caption) form.set("caption", caption.slice(0, 1024));
+
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: form,
+    });
+    const data = (await res.json()) as { ok?: boolean; description?: string };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.description ?? `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "sendPhoto gagal" };
   }
 }
 

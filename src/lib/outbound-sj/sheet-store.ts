@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { google } from "googleapis";
 import { getOutboundSjSpreadsheetId, getOutboundSjTabName } from "@/lib/config/outbound-sj-sheet";
-import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { isOutboundDestination } from "@/lib/config/supplier-gudang";
 import { isTabSetupCached, markTabSetupCached, tabSetupCacheKey } from "@/lib/google-sheets/tab-setup-cache";
 import { mapSheetApiError, SHEET_QUOTA_USER_MESSAGE } from "@/lib/google-sheets/sheet-values";
 import { createGoogleSheetsAuthClient } from "@/lib/providers/google-workspace/client";
@@ -181,6 +181,9 @@ export async function createOutboundSjDocument(
   input: OutboundSjCreateInput,
   createdBy: string
 ): Promise<OutboundSjDocument> {
+  if (!isOutboundDestination(input.gudang)) {
+    throw new Error("Pilih gudang atau Customer yang valid.");
+  }
   const doc: OutboundSjDocument = {
     rowNumber: 0,
     docId: `OSJ-${randomUUID().slice(0, 8).toUpperCase()}`,
@@ -269,8 +272,8 @@ export function applyOutboundSjHeader(
   if (!next.gudang || !next.tanggal || !next.noSj || !next.kepada) {
     throw new Error("Gudang, tanggal, nomor surat keluar, dan penerima wajib diisi.");
   }
-  if (!SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.includes(next.gudang as (typeof SUPPLIER_GUDANG_WAREHOUSE_OPTIONS)[number])) {
-    throw new Error(`Gudang "${next.gudang}" tidak dikenali.`);
+  if (!isOutboundDestination(next.gudang)) {
+    throw new Error(`Tujuan "${next.gudang}" tidak dikenali.`);
   }
   return next;
 }

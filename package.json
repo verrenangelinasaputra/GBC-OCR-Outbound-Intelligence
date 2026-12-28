@@ -25,7 +25,8 @@
     "credentials:migrate": "tsx scripts/migrate-warehouse-users.ts",
     "sheet:review-columns": "tsx scripts/extend-ocr-review-columns.ts",
     "supplier:master-setup": "tsx scripts/setup-supplier-master.ts",
-    "telegram:test-gudang": "node scripts/telegram-test-all-gudang.mjs"
+    "telegram:test-gudang": "node scripts/telegram-test-all-gudang.mjs",
+    "telegram:test-outbound": "node scripts/telegram-test-outbound-gudang.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

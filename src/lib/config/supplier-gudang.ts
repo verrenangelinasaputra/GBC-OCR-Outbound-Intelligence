@@ -21,6 +21,10 @@ export type SupplierGudang = (typeof SUPPLIER_GUDANG_OPTIONS)[number];
 
 const GUDANG_SET = new Set<string>(SUPPLIER_GUDANG_OPTIONS);
 
+export function isOutboundDestination(value: string): boolean {
+  return GUDANG_SET.has(value.trim());
+}
+
 /** Satu atau banyak gudang; disimpan di sheet sebagai nilai dipisah `;`. */
 export function normalizeGudangSelection(raw: unknown): string {
   const items: string[] = [];
@@ -43,17 +47,14 @@ export function normalizeGudangSelection(raw: unknown): string {
     throw new Error("Pilih minimal satu gudang tujuan.");
   }
   for (const g of unique) {
-    if (g === SUPPLIER_CUSTOMER_DESTINATION) {
-      throw new Error("Customer tidak boleh dipakai di pemilihan multi-gudang internal.");
-    }
     if (!GUDANG_SET.has(g)) {
-      throw new Error("Pilih gudang tujuan yang valid.");
+      throw new Error("Pilih gudang atau Customer yang valid.");
     }
   }
   return unique.join("; ");
 }
 
-/** Hanya gudang fisik (tanpa Customer) — untuk profil internal / admin. */
+/** Gudang fisik plus Customer — untuk profil internal / admin outbound. */
 export function normalizeWarehouseGudangSelection(raw: unknown, options?: { allowEmpty?: boolean }): string {
   const items: string[] = [];
   if (Array.isArray(raw)) {
@@ -70,14 +71,14 @@ export function normalizeWarehouseGudangSelection(raw: unknown, options?: { allo
       }
     }
   }
-  const unique = [...new Set(items.filter((g) => g !== SUPPLIER_CUSTOMER_DESTINATION))];
+  const unique = [...new Set(items)];
   if (!unique.length) {
     if (options?.allowEmpty) return "";
-    throw new Error("Pilih minimal satu gudang untuk akses section Gudang.");
+    throw new Error("Pilih minimal satu gudang atau Customer.");
   }
   for (const g of unique) {
-    if (!SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.includes(g as SupplierGudangWarehouse)) {
-      throw new Error("Pilih gudang tujuan yang valid.");
+    if (!GUDANG_SET.has(g)) {
+      throw new Error("Pilih gudang atau Customer yang valid.");
     }
   }
   return unique.join("; ");

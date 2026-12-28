@@ -14,7 +14,7 @@ export function PortalAudienceBanner({ audience }: { audience: PortalAudience })
       Portal <strong>{portalAudienceTitle(audience)}</strong>
       {isCustomer
         ? " — Surat Keluar dengan tujuan Customer (kirim langsung ke customer, bukan gudang fisik GBC)."
-        : " — Surat Keluar ke gudang GBC (bukan tujuan Customer)."}
+        : " — Surat Keluar ke gudang GBC atau Customer."}
     </p>
   );
 }

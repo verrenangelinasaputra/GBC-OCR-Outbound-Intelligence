@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { calculateOutboundSjJumlah } from "@/lib/outbound-sj/qty";
 import type { OutboundSjLine } from "@/lib/outbound-sj/types";
 import type { SkuMasterRekapSkusRow } from "@/lib/sku-master/types";
-import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { SUPPLIER_GUDANG_OPTIONS } from "@/lib/config/supplier-gudang";
 
 const emptyLine = (): OutboundSjLine => ({
   banyaknya: "",
@@ -19,7 +19,7 @@ const emptyLine = (): OutboundSjLine => ({
 
 export function OutboundSjForm() {
   const router = useRouter();
-  const [gudang, setGudang] = useState<string>(SUPPLIER_GUDANG_WAREHOUSE_OPTIONS[0] ?? "");
+  const [gudang, setGudang] = useState<string>(SUPPLIER_GUDANG_OPTIONS[0] ?? "");
   const [tanggal, setTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [noSj, setNoSj] = useState("");
   const [noPo, setNoPo] = useState("");
@@ -100,9 +100,9 @@ export function OutboundSjForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-6">
       <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
-        <Field label="Gudang">
+        <Field label="Gudang / Customer">
           <select className={inputClass} value={gudang} onChange={(e) => setGudang(e.target.value)} required>
-            {SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.map((g) => (
+            {SUPPLIER_GUDANG_OPTIONS.map((g) => (
               <option key={g} value={g}>
                 {g}
               </option>

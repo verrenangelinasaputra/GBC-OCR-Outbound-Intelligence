@@ -1,4 +1,4 @@
-/** Root folder: 6 subfolder gudang (Karanggan, Loumina, …). */
+/** Root folder: subfolder gudang dan Customer. */
 export const OUTBOUND_SURAT_KELUAR_DRIVE_FOLDER_ID_DEFAULT =
   "1oSPV4BIktjeDg7lUDvqCirDVGfEJ5fs7";
 

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { SUPPLIER_GUDANG_OPTIONS } from "@/lib/config/supplier-gudang";
 import type { OutboundSjDocument, OutboundSjHeader, OutboundSjLine } from "@/lib/outbound-sj/types";
 
 type SkulVariant = {
@@ -160,13 +160,13 @@ export function OutboundSjMainVerifyPanel({
       </p>
       <div className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
         <label className="block text-xs text-slate-600">
-          Gudang
+          Gudang / Customer
           <select
             className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
             value={header.gudang}
             onChange={(e) => patchHeader({ gudang: e.target.value })}
           >
-            {SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.map((gudang) => (
+            {SUPPLIER_GUDANG_OPTIONS.map((gudang) => (
               <option key={gudang} value={gudang}>
                 {gudang}
               </option>

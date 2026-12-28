@@ -2,7 +2,7 @@ import "server-only";
 
 import { getOutboundSuratKeluarDriveRootId } from "@/lib/config/outbound-surat-keluar-drive";
 import { getOutboundSjSpreadsheetId, getOutboundSjTabName } from "@/lib/config/outbound-sj-sheet";
-import { SUPPLIER_CUSTOMER_DESTINATION, SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { isOutboundDestination } from "@/lib/config/supplier-gudang";
 import type { GoogleExportConfig } from "@/lib/providers/google-workspace/config";
 import { loadServiceAccountCredentials } from "@/lib/providers/google-workspace/config";
 import { findOrCreateDriveFolder, uploadFileToDrive } from "@/lib/providers/google-workspace/client";
@@ -78,13 +78,10 @@ function getOutboundDriveExportConfig(): GoogleExportConfig {
   };
 }
 
-function assertWarehouseGudang(gudang: string): void {
+function assertOutboundDestination(gudang: string): void {
   const g = gudang.trim();
-  if (!g || g === SUPPLIER_CUSTOMER_DESTINATION) {
-    throw new Error("Pilih gudang tujuan yang valid (bukan Customer) sebelum kirim ke verifikasi.");
-  }
-  if (!SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.includes(g as (typeof SUPPLIER_GUDANG_WAREHOUSE_OPTIONS)[number])) {
-    throw new Error(`Gudang "${g}" tidak dikenali. Sesuaikan dengan folder Drive di dalam folder root outbound.`);
+  if (!g || !isOutboundDestination(g)) {
+    throw new Error(`Tujuan "${g || "-"}" tidak dikenali. Pilih gudang atau Customer sesuai folder Drive.`);
   }
 }
 
@@ -94,7 +91,7 @@ async function uploadOutboundPngToGudangDrive(
   fileName: string,
   stage: "pengecekkan" | "finalisasi"
 ): Promise<{ fileId: string; fileUrl: string; fileName: string }> {
-  assertWarehouseGudang(doc.gudang);
+  assertOutboundDestination(doc.gudang);
   const config = getOutboundDriveExportConfig();
   const rootId = getOutboundSuratKeluarDriveRootId();
   const gudangFolderId = await findOrCreateDriveFolder({

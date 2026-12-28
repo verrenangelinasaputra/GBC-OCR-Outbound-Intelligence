@@ -3,6 +3,7 @@ import { canAccessOutboundCabang, canAccessOutboundUtama } from "@/lib/outbound-
 import { createOutboundSjDocument, listOutboundSjDocuments } from "@/lib/outbound-sj/sheet-store";
 import { withCalculatedOutboundSjJumlah } from "@/lib/outbound-sj/qty";
 import type { OutboundSjCreateInput, OutboundSjLine } from "@/lib/outbound-sj/types";
+import { isOutboundDestination } from "@/lib/config/supplier-gudang";
 import { hasPermission } from "@/lib/rbac/permissions";
 
 function parseLines(raw: unknown): OutboundSjLine[] {
@@ -68,6 +69,9 @@ export async function POST(request: Request) {
     };
     if (!input.gudang || !input.tanggal || !input.noSj || !input.kepada) {
       return jsonError(new Error("Gudang, tanggal, nomor SJ, dan penerima wajib diisi."), 400);
+    }
+    if (!isOutboundDestination(input.gudang)) {
+      return jsonError(new Error("Pilih gudang atau Customer yang valid."), 400);
     }
     if (!input.lines.length) {
       return jsonError(new Error("Minimal satu baris barang."), 400);
