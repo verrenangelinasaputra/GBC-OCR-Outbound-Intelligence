@@ -85,7 +85,7 @@ export async function PATCH(request: Request) {
       const g = allowedModulesGudang ?? [];
       const c = allowedModulesCustomer ?? [];
       if (!g.length && !c.length) {
-        return jsonError(new Error("Pilih minimal satu halaman di section Gudang atau Customer."), 400);
+        return jsonError(new Error("Pilih akses Gudang Cabang dan/atau Gudang Utama."), 400);
       }
       if (g.length && !gudang) {
         return jsonError(new Error("Pilih minimal satu nama gudang untuk section Gudang."), 400);

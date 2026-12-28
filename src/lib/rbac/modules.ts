@@ -5,6 +5,7 @@ export const MODULES = [
   "ocr_review",
   "sku_mapping",
   "outbound_sj",
+  "outbound_sj_verify",
   "master_mapping",
   "supplier_data_mapping",
   "data_barang_masuk",

@@ -9,13 +9,14 @@ import { useMemo, useState } from "react";
 import type { AppModule } from "@/lib/rbac/modules";
 import { PORTAL_NAV_SECTIONS } from "@/lib/rbac/nav-modules";
 import { usesPerUserModuleAccess } from "@/lib/rbac/permissions";
-import { portalAudienceFromPathname } from "@/lib/portal/paths";
 import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/config/product";
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   "/skus": Package,
+  "/outbound-sj": Package,
   "/outbound-sj/new": Package,
   "/outbound-sj/verify": Package,
+  "/outbound-sj/skul": Package,
   "/users": Users,
 };
 
@@ -37,7 +38,15 @@ export function AppSidebar({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const isSuperAdmin = roles.includes("SUPER_ADMIN");
-  const activeAudience = portalAudienceFromPathname(pathname);
+  const activeSection =
+    pathname === "/users" || pathname.startsWith("/users/")
+      ? "admin"
+      : pathname === "/outbound-sj/verify" ||
+          pathname.startsWith("/outbound-sj/verify/") ||
+          pathname === "/outbound-sj/skul" ||
+          pathname.startsWith("/outbound-sj/skul/")
+        ? "utama"
+        : "cabang";
 
   const filterItems = useMemo(() => {
     return (
@@ -75,6 +84,14 @@ export function AppSidebar({
     usesPerUserModuleAccess(roles) &&
   sections.every((s) => s.items.length === 0);
 
+  const activeHref = useMemo(() => {
+    const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+    return sections
+      .flatMap((section) => section.items.map((item) => item.href))
+      .filter(matches)
+      .sort((a, b) => b.length - a.length)[0];
+  }, [pathname, sections]);
+
   return (
     <aside
       className={clsx(
@@ -110,14 +127,14 @@ export function AppSidebar({
               <p
                 className={clsx(
                   "mb-1 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider",
-                  section.id === activeAudience ? "text-blue-300" : "text-slate-500"
+                  section.id === activeSection ? "text-blue-300" : "text-slate-500"
                 )}
               >
                 {section.title}
               </p>
             ) : null}
             {section.items.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active = activeHref === item.href;
               const Icon = item.icon;
               return (
                 <Link

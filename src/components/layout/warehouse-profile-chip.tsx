@@ -6,7 +6,17 @@ export async function WarehouseProfileChip() {
   if (!isInternalSheetAuthEnabled()) return null;
   const session = await getSession();
   if (!session) return null;
-  const profile = await getInternalUserProfile(session.username);
+  let profile = null;
+  try {
+    profile = await getInternalUserProfile(session.username);
+  } catch {
+    profile = {
+      username: session.username,
+      fullName: session.username,
+      email: "",
+      gudangList: [],
+    };
+  }
   if (!profile) return null;
 
   const gudangText = profile.gudangList.length

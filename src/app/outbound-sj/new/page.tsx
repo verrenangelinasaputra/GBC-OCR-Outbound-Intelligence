@@ -25,7 +25,7 @@ export default async function OutboundSjNewPage() {
   return (
     <ModuleListPage
       title="Buat Surat Keluar (SKUS)"
-      description="Cari produk dari REKAP SKUL, isi seperti Surat Jalan, simpan sebagai SKUS."
+      description="Pilih nama barang dari Rekap SKUS, isi data surat keluar, simpan sebagai SKUS."
     >
       <p className="mb-4 text-sm text-slate-600">
         Data draft tersimpan di tab <strong>Outbound Surat Keluar</strong> pada{" "}

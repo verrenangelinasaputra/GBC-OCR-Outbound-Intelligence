@@ -322,7 +322,8 @@ function stackedHeaderText(x: number, startY: number, lines: string[], fontSize:
 export function buildSuratJalanRevisionSvg(
   doc: OcrSheetDocumentDetail,
   revisionLabel?: string,
-  footerNote = "Direvisi via GBC Inbound Intelligence"
+  footerNote = "Direvisi via GBC Inbound Intelligence",
+  documentTitle = "SURAT JALAN"
 ): string {
   const w = CANVAS_W;
   const revTag = revisionLabel?.trim() || "[REVISI GUDANG]";
@@ -381,10 +382,17 @@ export function buildSuratJalanRevisionSvg(
 
   const tanggalLines = wrapTextLines(`Tanggal: ${doc.tanggal}`, 220, metaFs);
   const tanggalRight = w - MARGIN_RIGHT;
+  const leftTagRight = 40 + textWidth(revTag, 16);
+  const dateLeft = tanggalRight - textWidth(`Tanggal: ${doc.tanggal}`, metaFs);
+  const titleMaxW = Math.max(160, Math.min(w / 2 - leftTagRight - 16, dateLeft - w / 2 - 16) * 2);
+  let titleFs = 28;
+  while (titleFs > 14 && textWidth(documentTitle, titleFs) > titleMaxW) {
+    titleFs -= 1;
+  }
 
   const blockHeader = [
     ...wrapTextLines(revTag, 260, 16).map((line, i) => svgText(40, 52 + i * 16 * LINE_HEIGHT_RATIO, line, 16)),
-    svgText(w / 2, 52, "SURAT JALAN", 28, { anchor: "middle" }),
+    svgText(w / 2, 52, documentTitle, titleFs, { anchor: "middle" }),
     ...tanggalLines.map((line, i) => svgTextRight(tanggalRight, 52 + i * metaFs * LINE_HEIGHT_RATIO, line, metaFs)),
     svgTextLines(metaLines[0], 40, metaY, metaFs),
     svgTextLines(metaLines[1], 280, metaY, metaFs),
@@ -422,12 +430,17 @@ export function buildSuratJalanRevisionSvg(
 export async function renderSuratJalanRevisionPng(
   doc: OcrSheetDocumentDetail,
   revisionSequence?: number,
-  options?: { revisionLabel?: string; footerNote?: string }
+  options?: { revisionLabel?: string; footerNote?: string; documentTitle?: string }
 ): Promise<Buffer> {
   const label =
     options?.revisionLabel?.trim() ||
     (revisionSequence && revisionSequence > 0 ? `[REVISI ${revisionSequence} GUDANG]` : "[REVISI GUDANG]");
-  const svg = buildSuratJalanRevisionSvg(doc, label, options?.footerNote);
+  const svg = buildSuratJalanRevisionSvg(
+    doc,
+    label,
+    options?.footerNote,
+    options?.documentTitle?.trim() || "SURAT JALAN"
+  );
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 

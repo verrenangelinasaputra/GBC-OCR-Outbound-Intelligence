@@ -5,9 +5,18 @@ import { getOutboundSjSpreadsheetId, getOutboundSjTabName } from "@/lib/config/o
 import { SUPPLIER_CUSTOMER_DESTINATION, SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
 import type { GoogleExportConfig } from "@/lib/providers/google-workspace/config";
 import { loadServiceAccountCredentials } from "@/lib/providers/google-workspace/config";
-import { uploadSuratJalanToGudangDrive } from "@/lib/providers/google-workspace/client";
+import { findOrCreateDriveFolder, uploadFileToDrive } from "@/lib/providers/google-workspace/client";
 import { renderOutboundSuratKeluarPng } from "@/lib/outbound-sj/render";
+import {
+  outboundDriveStageFolderName,
+} from "@/lib/outbound-sj/drive-folders";
 import type { OutboundSjDocument } from "@/lib/outbound-sj/types";
+
+export {
+  OUTBOUND_DRIVE_FINALISASI_FOLDER,
+  OUTBOUND_DRIVE_PENGECEKKAN_FOLDER,
+  outboundDriveStageFolderName,
+} from "@/lib/outbound-sj/drive-folders";
 
 function normalizeTanggalIso(tanggal: string): string {
   const t = tanggal.trim();
@@ -25,23 +34,33 @@ function sanitizeFileToken(value: string): string {
   return value.trim().replace(/[/\\?%*:|"<>]/g, "_") || "UNKNOWN";
 }
 
-/** Folder di dalam gudang: `[2026-11-17] - 1234` */
+/** Folder di dalam gudang: `2026-11-17 - 1234` */
 export function buildOutboundSuratKeluarDriveSubfolderName(doc: OutboundSjDocument): string {
   const dateLabel = normalizeTanggalIso(doc.tanggal);
   const noSj = sanitizeFileToken(doc.noSj || "UNKNOWN");
   return `${dateLabel} - ${noSj}`;
 }
 
-/** File di Drive setelah kirim verifikasi: `SK_2026-11-17_1234_Gudang Karanggan.png` */
+export function outboundDocumentImageTitle(doc: OutboundSjDocument): string {
+  return doc.status === "SKUL" ? "SURAT KELUAR" : "PENGECEKKAN SURAT KELUAR";
+}
+
+function outboundDriveNameParts(doc: OutboundSjDocument) {
+  return {
+    dateLabel: normalizeTanggalIso(doc.tanggal),
+    noSj: sanitizeFileToken(doc.noSj || "UNKNOWN"),
+    gudang: sanitizeFileToken(doc.gudang || "Gudang"),
+  };
+}
+
+/** File SKUS di Drive: `PENGECEKKAN SURAT KELUAR_2026-11-17_1234_Gudang Karanggan.png` */
 export function buildOutboundSuratKeluarDriveFileName(doc: OutboundSjDocument): string {
-  const dateLabel = normalizeTanggalIso(doc.tanggal);
-  const noSj = sanitizeFileToken(doc.noSj || "UNKNOWN");
-  const gudang = (doc.gudang || "Gudang").trim();
-  return `SK_${dateLabel}_${noSj}_${gudang}.png`;
+  const { dateLabel, noSj, gudang } = outboundDriveNameParts(doc);
+  return `${outboundDocumentImageTitle(doc)}_${dateLabel}_${noSj}_${gudang}.png`;
 }
 
 /** Nama unduh/preview saat masih draft. */
-export const OUTBOUND_SURAT_KELUAR_DRAFT_IMAGE_NAME = "Surat Keluar.png";
+export const OUTBOUND_SURAT_KELUAR_DRAFT_IMAGE_NAME = "PENGECEKKAN SURAT KELUAR.png";
 
 function getOutboundDriveExportConfig(): GoogleExportConfig {
   const creds = loadServiceAccountCredentials();
@@ -72,20 +91,33 @@ function assertWarehouseGudang(gudang: string): void {
 async function uploadOutboundPngToGudangDrive(
   doc: OutboundSjDocument,
   buffer: Buffer,
-  fileName: string
+  fileName: string,
+  stage: "pengecekkan" | "finalisasi"
 ): Promise<{ fileId: string; fileUrl: string; fileName: string }> {
   assertWarehouseGudang(doc.gudang);
   const config = getOutboundDriveExportConfig();
-  const subfolderName = buildOutboundSuratKeluarDriveSubfolderName(doc);
   const rootId = getOutboundSuratKeluarDriveRootId();
-  const uploaded = await uploadSuratJalanToGudangDrive({
+  const gudangFolderId = await findOrCreateDriveFolder({
+    config,
+    parentId: rootId,
+    folderName: doc.gudang.trim(),
+  });
+  const dateFolderId = await findOrCreateDriveFolder({
+    config,
+    parentId: gudangFolderId,
+    folderName: buildOutboundSuratKeluarDriveSubfolderName(doc),
+  });
+  const stageFolderId = await findOrCreateDriveFolder({
+    config,
+    parentId: dateFolderId,
+    folderName: outboundDriveStageFolderName(stage),
+  });
+  const uploaded = await uploadFileToDrive({
     config,
     buffer,
     fileName,
     mimeType: "image/png",
-    gudang: doc.gudang.trim(),
-    subfolderName,
-    rootFolderId: rootId,
+    folderId: stageFolderId,
   });
   return { ...uploaded, fileName };
 }
@@ -95,22 +127,18 @@ export async function uploadOutboundSkusSuratKeluarToDrive(
 ): Promise<{ fileId: string; fileUrl: string; fileName: string }> {
   const buffer = await renderOutboundSuratKeluarPng(doc);
   const fileName = buildOutboundSuratKeluarDriveFileName(doc);
-  return uploadOutboundPngToGudangDrive(doc, buffer, fileName);
+  return uploadOutboundPngToGudangDrive(doc, buffer, fileName, "pengecekkan");
 }
 
 export function buildOutboundSkulDriveFileName(doc: OutboundSjDocument): string {
-  const dateLabel = normalizeTanggalIso(doc.tanggal);
-  const noSj = sanitizeFileToken(doc.noSj || "UNKNOWN");
-  const gudang = (doc.gudang || "Gudang").trim();
-  return `SKUL_${dateLabel}_${noSj}_${gudang}.png`;
+  const { dateLabel, noSj, gudang } = outboundDriveNameParts(doc);
+  return `SURAT KELUAR_${dateLabel}_${noSj}_${gudang}.png`;
 }
 
 export function buildOutboundRevisionDriveFileName(doc: OutboundSjDocument, sequence: number): string {
-  const dateLabel = normalizeTanggalIso(doc.tanggal);
-  const noSj = sanitizeFileToken(doc.noSj || "UNKNOWN");
-  const gudang = (doc.gudang || "Gudang").trim();
+  const { dateLabel, noSj, gudang } = outboundDriveNameParts(doc);
   const n = Math.max(1, sequence);
-  return `SK_REV${n}_${dateLabel}_${noSj}_${gudang}.png`;
+  return `PENGECEKKAN SURAT KELUAR_REV${n}_${dateLabel}_${noSj}_${gudang}.png`;
 }
 
 export async function uploadOutboundSkulSuratKeluarToDrive(
@@ -119,7 +147,7 @@ export async function uploadOutboundSkulSuratKeluarToDrive(
   const skulDoc = { ...doc, status: "SKUL" as const };
   const buffer = await renderOutboundSuratKeluarPng(skulDoc);
   const fileName = buildOutboundSkulDriveFileName(doc);
-  return uploadOutboundPngToGudangDrive(doc, buffer, fileName);
+  return uploadOutboundPngToGudangDrive(doc, buffer, fileName, "finalisasi");
 }
 
 export async function uploadOutboundRevisionSuratKeluarToDrive(
@@ -128,5 +156,5 @@ export async function uploadOutboundRevisionSuratKeluarToDrive(
 ): Promise<{ fileId: string; fileUrl: string; fileName: string }> {
   const buffer = await renderOutboundSuratKeluarPng(doc, { revisionSequence: sequence });
   const fileName = buildOutboundRevisionDriveFileName(doc, sequence);
-  return uploadOutboundPngToGudangDrive(doc, buffer, fileName);
+  return uploadOutboundPngToGudangDrive(doc, buffer, fileName, "pengecekkan");
 }

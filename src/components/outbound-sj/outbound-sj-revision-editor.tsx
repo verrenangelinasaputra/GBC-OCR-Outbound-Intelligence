@@ -2,10 +2,20 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { OutboundSjDocument, OutboundSjLine } from "@/lib/outbound-sj/types";
+import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import type { OutboundSjDocument, OutboundSjHeader, OutboundSjLine } from "@/lib/outbound-sj/types";
 
 export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
   const router = useRouter();
+  const [header, setHeader] = useState<OutboundSjHeader>({
+    gudang: doc.gudang,
+    tanggal: doc.tanggal,
+    noSj: doc.noSj,
+    noPo: doc.noPo,
+    noKend: doc.noKend,
+    kepada: doc.kepada,
+    alamat: doc.alamat,
+  });
   const [lines, setLines] = useState<OutboundSjLine[]>(() => doc.lines.map((l) => ({ ...l, unavailable: false })));
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -22,7 +32,7 @@ export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
     const patchRes = await fetch(`/api/outbound-sj/${doc.docId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ lines }),
+      body: JSON.stringify({ ...header, lines }),
     });
     const patchData = await patchRes.json();
     if (!patchRes.ok) {
@@ -45,7 +55,8 @@ export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
     <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
       <h2 className="text-sm font-semibold text-amber-950">Revisi dari gudang utama</h2>
       <p className="mt-1 text-xs text-amber-900/90">
-        Sesuaikan barang/jumlah sesuai catatan revisi, lalu kirim ulang. Gambar SKUS baru akan dibuat saat kirim.
+        Sesuaikan gudang, No. PO, alamat, barang, atau jumlah sesuai catatan revisi, lalu kirim ulang. Gambar SKUS baru
+        akan dibuat saat kirim.
       </p>
       {doc.revisionDriveUrl ? (
         <a
@@ -57,6 +68,72 @@ export function OutboundSjRevisionEditor({ doc }: { doc: OutboundSjDocument }) {
           Lihat gambar revisi (coret) di Drive
         </a>
       ) : null}
+      <div className="mt-3 grid gap-3 rounded-lg border border-amber-100 bg-white p-3 sm:grid-cols-2">
+        <label className="block text-xs text-slate-600">
+          Gudang
+          <select
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            value={header.gudang}
+            onChange={(e) => setHeader((prev) => ({ ...prev, gudang: e.target.value }))}
+          >
+            {SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.map((gudang) => (
+              <option key={gudang} value={gudang}>
+                {gudang}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs text-slate-600">
+          Tanggal
+          <input
+            type="date"
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            value={header.tanggal}
+            onChange={(e) => setHeader((prev) => ({ ...prev, tanggal: e.target.value }))}
+          />
+        </label>
+        <label className="block text-xs text-slate-600">
+          No. Surat Keluar
+          <input
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            value={header.noSj}
+            onChange={(e) => setHeader((prev) => ({ ...prev, noSj: e.target.value }))}
+          />
+        </label>
+        <label className="block text-xs text-slate-600">
+          No. PO
+          <input
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            value={header.noPo}
+            onChange={(e) => setHeader((prev) => ({ ...prev, noPo: e.target.value }))}
+          />
+        </label>
+        <label className="block text-xs text-slate-600">
+          No. Kendaraan
+          <input
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            value={header.noKend}
+            onChange={(e) => setHeader((prev) => ({ ...prev, noKend: e.target.value }))}
+          />
+        </label>
+        <label className="block text-xs text-slate-600">
+          Kepada Yth
+          <input
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            value={header.kepada}
+            onChange={(e) => setHeader((prev) => ({ ...prev, kepada: e.target.value }))}
+          />
+        </label>
+        <label className="block text-xs text-slate-600 sm:col-span-2">
+          Alamat
+          <textarea
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1"
+            rows={2}
+            value={header.alamat}
+            onChange={(e) => setHeader((prev) => ({ ...prev, alamat: e.target.value }))}
+          />
+        </label>
+      </div>
       <ul className="mt-3 space-y-3">
         {lines.map((line, i) => (
           <li key={i} className="rounded-lg border border-amber-100 bg-white p-3 text-sm">

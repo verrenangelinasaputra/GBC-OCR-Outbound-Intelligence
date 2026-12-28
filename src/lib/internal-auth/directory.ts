@@ -1,6 +1,11 @@
 import { google } from "googleapis";
 import { getInternalSheetId, getInternalUsersTab } from "@/lib/config/internal-sheet";
-import { replaceSheetRows, SHEET_QUOTA_USER_MESSAGE, sheetQuotaError } from "@/lib/google-sheets/sheet-values";
+import {
+  googleRequestFailureDetail,
+  replaceSheetRows,
+  SHEET_QUOTA_USER_MESSAGE,
+  sheetQuotaError,
+} from "@/lib/google-sheets/sheet-values";
 import { isTabSetupCached, markTabSetupCached, tabSetupCacheKey } from "@/lib/google-sheets/tab-setup-cache";
 import { loadServiceAccountCredentials } from "@/lib/providers/google-workspace/config";
 import { SupplierAuthError } from "@/lib/supplier-auth/errors";
@@ -109,7 +114,8 @@ function wrapSheetError(error: unknown): never {
       500
     );
   }
-  throw new SupplierAuthError(message || "Gagal membaca spreadsheet internal.", 500);
+  const network = googleRequestFailureDetail(error);
+  throw new SupplierAuthError(network || message || "Gagal membaca spreadsheet internal.", 500);
 }
 
 function parseRoles(raw: string): string[] {
@@ -238,27 +244,37 @@ function accountFromRow(row: string[], rowNumber: number): InternalAccount {
   };
 }
 
-export async function findInternalUserByUsername(username: string): Promise<InternalAccount | null> {
-  const { sheets, sheetId, tab } = sheetTarget();
-  const key = username.trim().toLowerCase();
-  try {
-    await ensureHeaders();
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId: sheetId,
-      range: a1(tab, "A:N"),
-    });
-    const rows = res.data.values ?? [];
-    for (let index = 1; index < rows.length; index += 1) {
-      const account = accountFromRow(rows[index] ?? [], index + 1);
-      if (account.username === key) return account;
-    }
-    return null;
-  } catch (error) {
-    wrapSheetError(error);
-  }
+const USERS_CACHE_MS = 20_000;
+let usersCache: { at: number; accounts: InternalAccount[] } | null = null;
+
+function cloneAccount(account: InternalAccount): InternalAccount {
+  return {
+    ...account,
+    roles: [...account.roles],
+    allowedModules: [...account.allowedModules],
+    allowedModulesGudang: [...account.allowedModulesGudang],
+    allowedModulesCustomer: [...account.allowedModulesCustomer],
+  };
 }
 
-export async function listInternalUsers(): Promise<InternalAccount[]> {
+export function invalidateInternalUsersCache(): void {
+  usersCache = null;
+}
+
+export async function findInternalUserByUsername(
+  username: string,
+  options?: { fresh?: boolean }
+): Promise<InternalAccount | null> {
+  const key = username.trim().toLowerCase();
+  const accounts = await listInternalUsers(options);
+  return accounts.find((account) => account.username === key) ?? null;
+}
+
+export async function listInternalUsers(options?: { fresh?: boolean }): Promise<InternalAccount[]> {
+  const now = Date.now();
+  if (!options?.fresh && usersCache && now - usersCache.at < USERS_CACHE_MS) {
+    return usersCache.accounts.map(cloneAccount);
+  }
   const { sheets, sheetId, tab } = sheetTarget();
   try {
     await ensureHeaders();
@@ -273,8 +289,10 @@ export async function listInternalUsers(): Promise<InternalAccount[]> {
       if (!userId) continue;
       accounts.push(accountFromRow(rows[index] ?? [], index + 1));
     }
-    return accounts;
+    usersCache = { at: Date.now(), accounts };
+    return accounts.map(cloneAccount);
   } catch (error) {
+    if (usersCache) return usersCache.accounts.map(cloneAccount);
     wrapSheetError(error);
   }
 }
@@ -303,9 +321,9 @@ export async function updateInternalUserAdmin(
   const allowedModulesCustomer = patch.allowedModulesCustomer ?? account.allowedModulesCustomer;
   const allowedModules =
     patch.allowedModules ??
-    account.allowedModules.length
+    (account.allowedModules.length
       ? account.allowedModules
-      : [...new Set([...allowedModulesGudang, ...allowedModulesCustomer])];
+      : [...new Set([...allowedModulesGudang, ...allowedModulesCustomer])]);
 
   const row = [
     account.userId,
@@ -335,7 +353,8 @@ export async function updateInternalUserAdmin(
     wrapSheetError(error);
   }
 
-  const updated = await findInternalUserByUsername(username);
+  invalidateInternalUsersCache();
+  const updated = await findInternalUserByUsername(username, { fresh: true });
   if (!updated) throw new SupplierAuthError("Gagal membaca user setelah update.", 500);
   return updated;
 }
@@ -387,6 +406,7 @@ export async function replaceRejectedInternalRegistration(params: {
   } catch (error) {
     wrapSheetError(error);
   }
+  invalidateInternalUsersCache();
 }
 
 export async function deleteInternalUser(username: string, actorUsername?: string): Promise<void> {
@@ -432,6 +452,7 @@ export async function deleteInternalUser(username: string, actorUsername?: strin
   } catch (error) {
     wrapSheetError(error);
   }
+  invalidateInternalUsersCache();
 }
 
 export async function markInternalLogin(rowNumber: number): Promise<void> {
@@ -446,6 +467,7 @@ export async function markInternalLogin(rowNumber: number): Promise<void> {
   } catch (error) {
     wrapSheetError(error);
   }
+  invalidateInternalUsersCache();
 }
 
 export async function appendInternalUser(row: {
@@ -491,4 +513,5 @@ export async function appendInternalUser(row: {
   } catch (error) {
     wrapSheetError(error);
   }
+  invalidateInternalUsersCache();
 }

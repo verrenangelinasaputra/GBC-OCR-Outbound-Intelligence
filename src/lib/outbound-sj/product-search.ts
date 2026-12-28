@@ -1,23 +1,17 @@
 import "server-only";
 
-import { listSkuMasterRekapSkulRows } from "@/lib/services/sku-master-sheet";
-import type { SkuMasterRekapSkulRow } from "@/lib/sku-master/types";
+import { listSkuMasterRekapSkusRows } from "@/lib/services/sku-master-sheet";
+import type { SkuMasterRekapSkusRow } from "@/lib/sku-master/types";
 
-export async function searchRekapSkulProducts(query: string, limit = 25): Promise<SkuMasterRekapSkulRow[]> {
+function rowMatches(row: SkuMasterRekapSkusRow, query: string): boolean {
+  const blob = [row.skus, row.namaInternal, row.sourceTab, row.rowNo].join(" ").toLowerCase();
+  return blob.includes(query);
+}
+
+/** Katalog yang sama dengan halaman /skus (tab REKAP SKUS). */
+export async function listRekapSkusProducts(query = ""): Promise<SkuMasterRekapSkusRow[]> {
+  const rows = await listSkuMasterRekapSkusRows();
   const q = query.trim().toLowerCase();
-  if (q.length < 2) return [];
-  const rows = await listSkuMasterRekapSkulRows();
-  const matched = rows.filter((r) => {
-    const blob = [
-      r.namaProdukAcuan,
-      r.namaInternalAccurate,
-      r.skuLengkap,
-      r.skus,
-      r.kategoriUtama,
-    ]
-      .join(" ")
-      .toLowerCase();
-    return blob.includes(q);
-  });
-  return matched.slice(0, limit);
+  if (!q) return rows;
+  return rows.filter((row) => rowMatches(row, q));
 }

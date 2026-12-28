@@ -1,5 +1,5 @@
 import { jsonError, requireApiSession } from "@/lib/api/auth-context";
-import { searchRekapSkulProducts } from "@/lib/outbound-sj/product-search";
+import { listRekapSkusProducts } from "@/lib/outbound-sj/product-search";
 import { hasPermission } from "@/lib/rbac/permissions";
 
 export async function GET(request: Request) {
@@ -9,7 +9,7 @@ export async function GET(request: Request) {
       return jsonError(new Error("FORBIDDEN"), 403);
     }
     const q = new URL(request.url).searchParams.get("q") ?? "";
-    const products = await searchRekapSkulProducts(q);
+    const products = await listRekapSkusProducts(q);
     return Response.json({ products });
   } catch (e) {
     return jsonError(e);

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { hasDatabase, prisma } from "@/lib/db";
 
 export async function writeAuditLog(params: {
   actorId?: string | null;
@@ -9,6 +9,7 @@ export async function writeAuditLog(params: {
   after?: unknown;
   ipAddress?: string;
 }) {
+  if (!hasDatabase()) return;
   await prisma.auditLog.create({
     data: {
       actorId: params.actorId ?? null,

@@ -83,10 +83,13 @@ export async function renderOutboundSuratKeluarPng(
     (isSkul
       ? "Surat keluar SKUL — GBC Outbound Intelligence"
       : isRevision
-        ? "Revisi stok tidak tersedia — dikembalikan ke gudang asal"
+        ? doc.lines.some((l) => l.unavailable)
+          ? "Revisi stok tidak tersedia — dikembalikan ke gudang asal"
+          : "Revisi data surat — dikembalikan ke gudang asal"
         : "Surat keluar SKUS (belum SKUL) — GBC Outbound Intelligence");
   return renderSuratJalanRevisionPng(toOcrDetail(doc), options?.revisionSequence, {
     revisionLabel,
     footerNote,
+    documentTitle: isSkul ? "SURAT KELUAR" : "PENGECEKKAN SURAT KELUAR",
   });
 }

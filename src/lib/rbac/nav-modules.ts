@@ -1,16 +1,27 @@
 import type { AppModule } from "@/lib/rbac/modules";
 
-/** Fase 1 Outbound: satu halaman operasional warehouse. */
-export const PORTAL_NAV_MODULES: {
+export type PortalNavItem = {
   module: AppModule;
   label: string;
   href: string;
-}[] = [
+};
+
+/** Fase 1 Outbound: cabang membuat SKUS, gudang utama mengecek menjadi SKUL. */
+export const PORTAL_NAV_MODULES: PortalNavItem[] = [
   { module: "sku_mapping", label: "Rekap SKUS", href: "/skus" },
   { module: "outbound_sj", label: "Buat Surat Keluar (SKUS)", href: "/outbound-sj/new" },
-  { module: "outbound_sj", label: "Pengecekkan Gudang Utama", href: "/outbound-sj/verify" },
+  { module: "outbound_sj", label: "Daftar Surat Keluar (SKUS)", href: "/outbound-sj" },
+  { module: "outbound_sj_verify", label: "Pengecekkan Gudang Utama", href: "/outbound-sj/verify" },
+  { module: "outbound_sj_verify", label: "Daftar Surat Keluar (SKUL)", href: "/outbound-sj/skul" },
   { module: "users", label: "User & Role Management", href: "/users" },
 ];
+
+export const PORTAL_NAV_CABANG: PortalNavItem[] = PORTAL_NAV_MODULES.filter(
+  (m) => m.module === "sku_mapping" || m.module === "outbound_sj"
+);
+export const PORTAL_NAV_UTAMA: PortalNavItem[] = PORTAL_NAV_MODULES.filter(
+  (m) => m.module === "outbound_sj_verify"
+);
 
 /** Modul operasional (tanpa admin user). */
 export const PORTAL_NAV_OPERATIONS = PORTAL_NAV_MODULES.filter((m) => m.module !== "users");
@@ -22,9 +33,14 @@ export function customerPortalHref(baseHref: string): string {
 
 export const PORTAL_NAV_SECTIONS = [
   {
-    id: "gudang" as const,
-    title: "Gudang",
-    items: PORTAL_NAV_OPERATIONS,
+    id: "cabang" as const,
+    title: "Gudang Cabang",
+    items: PORTAL_NAV_CABANG,
+  },
+  {
+    id: "utama" as const,
+    title: "Gudang Utama",
+    items: PORTAL_NAV_UTAMA,
   },
   {
     id: "admin" as const,
@@ -37,8 +53,12 @@ export const PORTAL_NAV_SECTIONS = [
 export const ASSIGNABLE_NAV_MODULES = PORTAL_NAV_MODULES;
 
 /** Halaman operasional per section (tanpa User & Role Management). */
-export const ASSIGNABLE_GUDANG_MODULES = PORTAL_NAV_OPERATIONS;
-export const ASSIGNABLE_CUSTOMER_MODULES: typeof PORTAL_NAV_OPERATIONS = [];
+export const ASSIGNABLE_GUDANG_MODULES: PortalNavItem[] = [
+  { module: "sku_mapping", label: "Rekap SKUS", href: "/skus" },
+  { module: "outbound_sj", label: "Buat & Daftar Surat Keluar (SKUS)", href: "/outbound-sj" },
+  { module: "outbound_sj_verify", label: "Pengecekkan & Daftar Surat Keluar (SKUL)", href: "/outbound-sj/verify" },
+];
+export const ASSIGNABLE_CUSTOMER_MODULES: PortalNavItem[] = [];
 
 /** Route lama (inbound / fitur belum dipakai) — diblok middleware. */
 const RETIRED_PORTAL_ROUTES: { module: AppModule; href: string }[] = [
@@ -75,9 +95,9 @@ export function pathnameToModule(pathname: string): AppModule | null {
     pathname === "/customer" || pathname.startsWith("/customer/")
       ? pathname.replace(/^\/customer/, "") || "/dashboard"
       : pathname;
-  const entry = ROUTE_CATALOG.find(
-    (n) => normalized === n.href || normalized.startsWith(`${n.href}/`)
-  );
+  const entry = [...ROUTE_CATALOG]
+    .sort((a, b) => b.href.length - a.href.length)
+    .find((n) => normalized === n.href || normalized.startsWith(`${n.href}/`));
   return entry?.module ?? null;
 }
 

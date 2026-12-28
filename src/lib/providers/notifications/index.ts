@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { hasDatabase, prisma } from "@/lib/db";
 import { NotificationChannel, NotificationDeliveryStatus } from "@prisma/client";
 
 export interface NotificationProvider {
@@ -10,6 +10,7 @@ class InAppNotificationProvider implements NotificationProvider {
   constructor(private userId: string) {}
 
   async send(params: { title: string; body: string; link?: string }) {
+    if (!hasDatabase()) return false;
     await prisma.notification.create({
       data: {
         userId: this.userId,
@@ -49,6 +50,7 @@ export async function notifyDbmUsers(params: {
   body: string;
   link?: string;
 }) {
+  if (!hasDatabase()) return;
   const dbmUsers = await prisma.userRole.findMany({
     where: { role: { code: { in: ["DBM_OPERATOR", "SUPER_ADMIN"] } } },
     include: { user: true },

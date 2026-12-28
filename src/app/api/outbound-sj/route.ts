@@ -1,4 +1,5 @@
 import { jsonError, requireApiSession } from "@/lib/api/auth-context";
+import { canAccessOutboundCabang, canAccessOutboundUtama } from "@/lib/outbound-sj/access";
 import { createOutboundSjDocument, listOutboundSjDocuments } from "@/lib/outbound-sj/sheet-store";
 import type { OutboundSjCreateInput, OutboundSjLine } from "@/lib/outbound-sj/types";
 import { hasPermission } from "@/lib/rbac/permissions";
@@ -22,14 +23,22 @@ function parseLines(raw: unknown): OutboundSjLine[] {
 export async function GET(request: Request) {
   try {
     const session = await requireApiSession();
-    if (!hasPermission(session.roles, "outbound_sj", "VIEW", session.allowedModules)) {
-      return jsonError(new Error("FORBIDDEN"), 403);
-    }
     const url = new URL(request.url);
     const scope = url.searchParams.get("scope") ?? "mine";
+    const utamaScope = scope === "verify" || scope === "revision" || scope === "utama" || scope === "skul";
+    const allowed = utamaScope
+      ? canAccessOutboundUtama(session.roles, session.allowedModules)
+      : canAccessOutboundCabang(session.roles, session.allowedModules);
+    if (!allowed) {
+      return jsonError(new Error("FORBIDDEN"), 403);
+    }
     let docs = await listOutboundSjDocuments();
     if (scope === "verify") {
       docs = docs.filter((d) => d.status === "SKUS_SUBMITTED");
+    } else if (scope === "revision") {
+      docs = docs.filter((d) => d.status === "SKUS_REVISION_REQUESTED");
+    } else if (scope === "skul") {
+      docs = docs.filter((d) => d.status === "SKUL");
     } else if (scope === "mine") {
       docs = docs.filter((d) => d.createdBy === session.username);
     }

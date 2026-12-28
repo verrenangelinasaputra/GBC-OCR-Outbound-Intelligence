@@ -51,7 +51,8 @@ const ROLE_MATRIX: Record<RoleCode, PermissionKey[]> = {
     "outbound_sj:VIEW",
     "outbound_sj:CREATE",
     "outbound_sj:SUBMIT",
-    "outbound_sj:APPROVE",
+    "outbound_sj_verify:VIEW",
+    "outbound_sj_verify:APPROVE",
     "master_mapping:VIEW",
     "master_mapping:CREATE",
     "master_mapping:EDIT",
@@ -97,7 +98,8 @@ const ROLE_MATRIX: Record<RoleCode, PermissionKey[]> = {
     "outbound_sj:VIEW",
     "outbound_sj:CREATE",
     "outbound_sj:SUBMIT",
-    "outbound_sj:APPROVE",
+    "outbound_sj_verify:VIEW",
+    "outbound_sj_verify:APPROVE",
     "master_mapping:VIEW",
     "master_mapping:CREATE",
     "master_mapping:EDIT",
@@ -153,6 +155,8 @@ function buildAll(): PermissionKey[] {
     "surat_jalan",
     "ocr_review",
     "sku_mapping",
+    "outbound_sj",
+    "outbound_sj_verify",
     "master_mapping",
     "supplier_data_mapping",
     "data_barang_masuk",
@@ -181,6 +185,7 @@ export function hasPermission(
   allowedModules?: AppModule[] | null
 ): boolean {
   if (roles.includes("SUPER_ADMIN")) return true;
+  if (module === "users") return false;
   if (usesPerUserModuleAccess(roles)) {
     return (allowedModules ?? []).includes(module);
   }
@@ -211,6 +216,7 @@ export function canAccessRoute(
     return false;
   }
   if (roles.includes("SUPER_ADMIN")) return true;
+  if (mod === "users") return false;
   if (!mod) return true;
   const scoped =
     session && usesPerUserModuleAccess(roles)
@@ -231,7 +237,10 @@ export async function loadUserPermissions(userId: string): Promise<{
   roles: string[];
   permissions: Set<PermissionKey>;
 }> {
-  const { prisma } = await import("@/lib/db");
+  const { hasDatabase, prisma } = await import("@/lib/db");
+  if (!hasDatabase()) {
+    return { roles: [], permissions: new Set<PermissionKey>() };
+  }
   const userRoles = await prisma.userRole.findMany({
     where: { userId },
     include: { role: true },

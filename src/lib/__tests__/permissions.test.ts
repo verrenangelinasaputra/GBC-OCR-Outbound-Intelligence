@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from "vitest";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { canAccessRoute, hasPermission } from "@/lib/rbac/permissions";
 
 describe("RBAC", () => {
   const prevSheet = process.env.SHEET_ONLY_MODE;
@@ -20,5 +20,11 @@ describe("RBAC", () => {
     expect(hasPermission(["WAREHOUSE_OPERATOR"], "dashboard", "VIEW", [])).toBe(false);
     expect(hasPermission(["WAREHOUSE_OPERATOR"], "ocr_review", "VIEW", ["dashboard"])).toBe(false);
     expect(hasPermission(["WAREHOUSE_OPERATOR"], "dashboard", "VIEW", ["dashboard"])).toBe(true);
+  });
+  it("only admin can open user management", () => {
+    process.env.SHEET_ONLY_MODE = "true";
+    expect(hasPermission(["WAREHOUSE_OPERATOR"], "users", "VIEW", ["users"])).toBe(false);
+    expect(canAccessRoute(["WAREHOUSE_OPERATOR"], "/users", ["users"])).toBe(false);
+    expect(canAccessRoute(["SUPER_ADMIN"], "/users", [])).toBe(true);
   });
 });

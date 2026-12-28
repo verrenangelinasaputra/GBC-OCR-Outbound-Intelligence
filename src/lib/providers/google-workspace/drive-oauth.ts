@@ -1,5 +1,8 @@
 import { google } from "googleapis";
 
+/** Redirect setup lokal — hanya untuk `npm run drive:oauth-setup`, bukan refresh token runtime. */
+export const GOOGLE_DRIVE_OAUTH_REDIRECT_URI = "http://127.0.0.1:43210/oauth2callback";
+
 export type DriveOAuthEnv = {
   clientId: string;
   clientSecret: string;

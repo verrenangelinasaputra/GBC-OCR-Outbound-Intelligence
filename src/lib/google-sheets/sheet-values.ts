@@ -47,10 +47,30 @@ export function sheetQuotaError(message: string): boolean {
 export const SHEET_QUOTA_USER_MESSAGE =
   "Kuota Google Sheets habis (baca/tulis per menit). Tunggu 1–2 menit, hindari refresh atau sync berulang, lalu coba lagi.";
 
+export function googleRequestFailureDetail(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!/request to https:\/\/(oauth2|sheets)\.googleapis\.com\/.+ failed, reason:/i.test(message)) {
+    return null;
+  }
+  const err = error as {
+    code?: string | number;
+    cause?: { code?: string | number; message?: string };
+  };
+  const reason = message.split("failed, reason:")[1]?.trim() ?? "";
+  const code = String(err.code ?? err.cause?.code ?? "").trim();
+  const causeMessage = String(err.cause?.message ?? "").trim();
+  const detail = [reason, causeMessage, code].filter(Boolean).join(" · ");
+  return detail
+    ? `Koneksi ke Google gagal (${detail}). Coba refresh halaman.`
+    : "Koneksi ke Google gagal atau terputus. Coba refresh halaman.";
+}
+
 export function mapSheetApiError(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
   if (sheetQuotaError(message)) {
     return new Error(SHEET_QUOTA_USER_MESSAGE);
   }
+  const network = googleRequestFailureDetail(error);
+  if (network) return new Error(network);
   return error instanceof Error ? error : new Error(message);
 }

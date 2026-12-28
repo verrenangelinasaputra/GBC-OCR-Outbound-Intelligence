@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { OutboundSjLine } from "@/lib/outbound-sj/types";
+import type { SkuMasterRekapSkusRow } from "@/lib/sku-master/types";
 import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
 
 const emptyLine = (): OutboundSjLine => ({
@@ -15,13 +16,6 @@ const emptyLine = (): OutboundSjLine => ({
   skus: "",
 });
 
-type ProductHit = {
-  skuLengkap: string;
-  namaProdukAcuan: string;
-  namaInternalAccurate: string;
-  skus: string;
-};
-
 export function OutboundSjForm() {
   const router = useRouter();
   const [gudang, setGudang] = useState<string>(SUPPLIER_GUDANG_WAREHOUSE_OPTIONS[0] ?? "");
@@ -32,49 +26,61 @@ export function OutboundSjForm() {
   const [kepada, setKepada] = useState("");
   const [alamat, setAlamat] = useState("");
   const [lines, setLines] = useState<OutboundSjLine[]>([emptyLine()]);
-  const [productQuery, setProductQuery] = useState("");
-  const [productHits, setProductHits] = useState<ProductHit[]>([]);
-  const [activeLine, setActiveLine] = useState(0);
+  const [catalog, setCatalog] = useState<SkuMasterRekapSkusRow[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const searchProducts = useCallback(async (q: string) => {
-    if (q.trim().length < 2) {
-      setProductHits([]);
-      return;
-    }
-    const res = await fetch(`/api/outbound-sj/products?q=${encodeURIComponent(q)}`);
-    const data = await res.json();
-    if (res.ok) setProductHits(data.products ?? []);
-  }, []);
-
   useEffect(() => {
-    const t = setTimeout(() => void searchProducts(productQuery), 300);
-    return () => clearTimeout(t);
-  }, [productQuery, searchProducts]);
-
-  function applyProduct(hit: ProductHit) {
-    setLines((prev) => {
-      const next = [...prev];
-      const line = { ...next[activeLine] };
-      line.namaBarang = hit.namaProdukAcuan || hit.namaInternalAccurate;
-      line.skuLengkap = hit.skuLengkap;
-      line.skus = hit.skus;
-      next[activeLine] = line;
-      return next;
-    });
-    setProductHits([]);
-    setProductQuery("");
-  }
+    let cancelled = false;
+    async function loadCatalog() {
+      setCatalogLoading(true);
+      setCatalogError("");
+      try {
+        const res = await fetch("/api/outbound-sj/products");
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!res.ok) {
+          setCatalog([]);
+          setCatalogError(data.error ?? "Gagal memuat katalog Rekap SKUS.");
+          return;
+        }
+        setCatalog(Array.isArray(data.products) ? data.products : []);
+      } catch {
+        if (!cancelled) {
+          setCatalog([]);
+          setCatalogError("Gagal memuat katalog Rekap SKUS.");
+        }
+      } finally {
+        if (!cancelled) setCatalogLoading(false);
+      }
+    }
+    void loadCatalog();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError("");
+    const filled = lines.filter((line) => line.namaBarang.trim() || line.jumlah.trim() || line.skus?.trim());
+    if (!filled.length) {
+      setLoading(false);
+      setError("Pilih minimal satu nama barang dari Rekap SKUS.");
+      return;
+    }
+    if (filled.some((line) => !line.skus?.trim() || !line.namaBarang.trim())) {
+      setLoading(false);
+      setError("Setiap baris barang harus dipilih dari dropdown Rekap SKUS.");
+      return;
+    }
     const res = await fetch("/api/outbound-sj", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gudang, tanggal, noSj, noPo, noKend, kepada, alamat, lines }),
+      body: JSON.stringify({ gudang, tanggal, noSj, noPo, noKend, kepada, alamat, lines: filled }),
     });
     const data = await res.json();
     setLoading(false);
@@ -105,7 +111,7 @@ export function OutboundSjForm() {
         <Field label="Tanggal">
           <input type="date" className={inputClass} value={tanggal} onChange={(e) => setTanggal(e.target.value)} required />
         </Field>
-        <Field label="No. Surat Jalan">
+        <Field label="No. Surat Keluar">
           <input className={inputClass} value={noSj} onChange={(e) => setNoSj(e.target.value)} required />
         </Field>
         <Field label="No. PO">
@@ -122,34 +128,6 @@ export function OutboundSjForm() {
         </Field>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-sm font-semibold text-slate-800">Cari produk (REKAP SKUL)</p>
-        <input
-          className={`${inputClass} bg-white`}
-          placeholder="Ketik nama barang customer / SKU…"
-          value={productQuery}
-          onChange={(e) => setProductQuery(e.target.value)}
-        />
-        {productHits.length > 0 && (
-          <ul className="mt-2 max-h-48 overflow-auto rounded-lg border border-slate-200 bg-white text-sm shadow-sm">
-            {productHits.map((hit) => (
-              <li key={hit.skuLengkap}>
-                <button
-                  type="button"
-                  className="w-full border-b border-slate-100 px-3 py-2 text-left hover:bg-blue-50"
-                  onClick={() => applyProduct(hit)}
-                >
-                  <span className="font-medium">{hit.namaProdukAcuan}</span>
-                  <span className="mt-0.5 block text-xs text-slate-500">
-                    {hit.skuLengkap} · SKUS {hit.skus}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-800">Baris barang</h2>
@@ -161,22 +139,36 @@ export function OutboundSjForm() {
             + Tambah baris
           </button>
         </div>
+        <p className="text-xs text-slate-500">
+          Nama barang dipilih dari katalog{" "}
+          <a href="/skus" className="text-blue-600 hover:underline">
+            Rekap SKUS
+          </a>
+          . Banyaknya, isi, jumlah, dan keterangan tetap diisi manual.
+        </p>
+        {catalogError && <p className="text-sm text-red-600">{catalogError}</p>}
         {lines.map((line, index) => (
           <div
             key={index}
-            className={`grid gap-2 rounded-lg border p-3 sm:grid-cols-6 ${
-              activeLine === index ? "border-blue-400 bg-blue-50/40" : "border-slate-200 bg-white"
-            }`}
-            onFocus={() => setActiveLine(index)}
+            className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-6"
           >
             <MiniField label="Banyaknya" value={line.banyaknya} onChange={(v) => patchLine(index, "banyaknya", v)} />
             <MiniField label="Isi" value={line.isi} onChange={(v) => patchLine(index, "isi", v)} />
-            <MiniField
-              label="Nama barang"
-              value={line.namaBarang}
-              onChange={(v) => patchLine(index, "namaBarang", v)}
-              className="sm:col-span-2"
-            />
+            <div className="sm:col-span-2">
+              <SkusNamaBarangSelect
+                catalog={catalog}
+                loading={catalogLoading}
+                selectedSkus={line.skus ?? ""}
+                selectedNama={line.namaBarang}
+                onSelect={(row) =>
+                  patchLineFields(index, {
+                    skus: row?.skus ?? "",
+                    namaBarang: row?.namaInternal ?? "",
+                    skuLengkap: "",
+                  })
+                }
+              />
+            </div>
             <MiniField label="Jumlah" value={line.jumlah} onChange={(v) => patchLine(index, "jumlah", v)} />
             <MiniField label="Keterangan" value={line.keterangan} onChange={(v) => patchLine(index, "keterangan", v)} />
           </div>
@@ -186,7 +178,7 @@ export function OutboundSjForm() {
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || catalogLoading}
         className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
       >
         {loading ? "Menyimpan…" : "Simpan draft SKUS"}
@@ -198,6 +190,14 @@ export function OutboundSjForm() {
     setLines((prev) => {
       const next = [...prev];
       next[index] = { ...next[index], [key]: value };
+      return next;
+    });
+  }
+
+  function patchLineFields(index: number, patch: Partial<OutboundSjLine>) {
+    setLines((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], ...patch };
       return next;
     });
   }
@@ -240,5 +240,108 @@ function MiniField({
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
+  );
+}
+
+function SkusNamaBarangSelect({
+  catalog,
+  loading,
+  selectedSkus,
+  selectedNama,
+  onSelect,
+}: {
+  catalog: SkuMasterRekapSkusRow[];
+  loading: boolean;
+  selectedSkus: string;
+  selectedNama: string;
+  onSelect: (row: SkuMasterRekapSkusRow | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return catalog;
+    return catalog.filter((row) =>
+      [row.skus, row.namaInternal, row.sourceTab].join(" ").toLowerCase().includes(q)
+    );
+  }, [catalog, query]);
+
+  const label = selectedNama
+    ? selectedSkus
+      ? `${selectedNama} · ${selectedSkus}`
+      : selectedNama
+    : loading
+      ? "Memuat katalog SKUS…"
+      : "Pilih nama barang dari Rekap SKUS";
+
+  return (
+    <div className="relative block text-xs text-slate-600">
+      <span>Nama barang</span>
+      <button
+        type="button"
+        disabled={loading || catalog.length === 0}
+        onClick={() => setOpen((v) => !v)}
+        className="mt-0.5 flex w-full items-center justify-between rounded border border-slate-300 bg-white px-2 py-1.5 text-left text-sm text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
+      >
+        <span className={selectedNama ? "" : "text-slate-400"}>{label}</span>
+        <span className="ml-2 text-slate-400">▾</span>
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-full min-w-[16rem] rounded-lg border border-slate-200 bg-white shadow-lg">
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari SKUS atau nama internal…"
+            className="w-full border-b border-slate-100 px-2 py-1.5 text-sm outline-none"
+          />
+          <ul className="max-h-56 overflow-auto text-sm">
+            <li>
+              <button
+                type="button"
+                className="w-full px-2 py-1.5 text-left text-slate-500 hover:bg-slate-50"
+                onClick={() => {
+                  onSelect(null);
+                  setOpen(false);
+                  setQuery("");
+                }}
+              >
+                Kosongkan pilihan
+              </button>
+            </li>
+            {filtered.slice(0, 80).map((row) => (
+              <li key={`${row.skus}-${row.rowNo}`}>
+                <button
+                  type="button"
+                  className={`w-full px-2 py-1.5 text-left hover:bg-blue-50 ${
+                    row.skus === selectedSkus ? "bg-blue-50" : ""
+                  }`}
+                  onClick={() => {
+                    onSelect(row);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                >
+                  <span className="block font-medium text-slate-900">{row.namaInternal || row.skus}</span>
+                  <span className="block text-xs text-slate-500">
+                    {row.skus}
+                    {row.sourceTab ? ` · ${row.sourceTab}` : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {filtered.length === 0 && (
+              <li className="px-2 py-2 text-xs text-slate-500">Tidak ada barang yang cocok.</li>
+            )}
+            {filtered.length > 80 && (
+              <li className="px-2 py-1.5 text-xs text-slate-500">
+                Menampilkan 80 dari {filtered.length} hasil. Ketik lebih spesifik.
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

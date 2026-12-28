@@ -104,6 +104,16 @@ export async function middleware(request: NextRequest) {
 
     if (session) {
       if (isInternalStaff(session.roles)) {
+        const adminOnly =
+          pathname === "/users" ||
+          pathname.startsWith("/users/") ||
+          pathname.startsWith("/api/admin/");
+        if (adminOnly && !session.roles.includes("SUPER_ADMIN")) {
+          if (pathname.startsWith("/api/")) {
+            return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+          }
+          return NextResponse.redirect(new URL(PORTAL_HOME_HREF, request.url));
+        }
         if (!canAccessRoute(session.roles, pathname, session.allowedModules, session)) {
           const fallback = isRetiredPortalPath(pathname) ? PORTAL_HOME_HREF : NO_MODULE_ACCESS_PATH;
           return NextResponse.redirect(new URL(fallback, request.url));

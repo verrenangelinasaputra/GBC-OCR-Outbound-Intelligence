@@ -2,10 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { AppModule } from "@/lib/rbac/modules";
-import {
-  ASSIGNABLE_CUSTOMER_MODULES,
-  ASSIGNABLE_GUDANG_MODULES,
-} from "@/lib/rbac/nav-modules";
 import { portalModulesFromCells } from "@/lib/rbac/portal-module-access";
 import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -39,14 +35,34 @@ function userPortalAccess(u: AdminUser) {
   });
 }
 
+function hasCabangAccess(modules: AppModule[]): boolean {
+  return modules.includes("sku_mapping") || modules.includes("outbound_sj");
+}
+
+function hasUtamaAccess(modules: AppModule[]): boolean {
+  return modules.includes("outbound_sj_verify");
+}
+
+function modulesFromSectionAccess(cabang: boolean, utama: boolean): AppModule[] {
+  const modules: AppModule[] = [];
+  if (cabang) modules.push("sku_mapping", "outbound_sj");
+  if (utama) modules.push("outbound_sj_verify");
+  return modules;
+}
+
+function isAdminUser(u: AdminUser): boolean {
+  return u.roles.includes("SUPER_ADMIN");
+}
+
 export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?: string }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingAdmin, setEditingAdmin] = useState(false);
   const [draftGudang, setDraftGudang] = useState<string[]>([]);
-  const [draftGudangModules, setDraftGudangModules] = useState<AppModule[]>([]);
-  const [draftCustomerModules, setDraftCustomerModules] = useState<AppModule[]>([]);
+  const [draftCabang, setDraftCabang] = useState(false);
+  const [draftUtama, setDraftUtama] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -69,14 +85,15 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
 
   function startEdit(u: AdminUser) {
     setEditing(u.username);
+    setEditingAdmin(isAdminUser(u));
     setDraftGudang(parseGudangList(u.gudang));
     const access = portalModulesFromCells({
       legacy: u.allowedModules,
       gudang: u.allowedModulesGudang,
       customer: u.allowedModulesCustomer,
     });
-    setDraftGudangModules(access.gudang.length ? [...access.gudang] : []);
-    setDraftCustomerModules(access.customer.length ? [...access.customer] : []);
+    setDraftCabang(hasCabangAccess(access.gudang));
+    setDraftUtama(hasUtamaAccess(access.gudang));
     setMessage(null);
   }
 
@@ -103,7 +120,10 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal menghapus");
-      if (editing === username) setEditing(null);
+      if (editing === username) {
+        setEditing(null);
+        setEditingAdmin(false);
+      }
       setMessage(`Akun @${username} dihapus.`);
       await load();
     } catch (e) {
@@ -126,6 +146,7 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
       if (!res.ok) throw new Error(data.error || "Gagal simpan");
       setMessage("Perubahan tersimpan.");
       setEditing(null);
+      setEditingAdmin(false);
       await load();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Gagal simpan");
@@ -183,7 +204,7 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
                       className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
                       onClick={() => startEdit(u)}
                     >
-                      Atur gudang & halaman
+                      Atur akses gudang
                     </button>
                     <button
                       type="button"
@@ -210,8 +231,8 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
                 <th className="px-3 py-2">User</th>
                 <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2">Gudang</th>
-                <th className="px-3 py-2">Akses Gudang</th>
-                <th className="px-3 py-2">Akses Customer</th>
+                <th className="px-3 py-2">Gudang Cabang</th>
+                <th className="px-3 py-2">Gudang Utama</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
@@ -238,10 +259,10 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
                   </td>
                   <td className="px-3 py-2 text-xs">{u.gudang || "—"}</td>
                   <td className="px-3 py-2 text-xs text-slate-600">
-                    {access.gudang.length ? `${access.gudang.length} halaman` : "—"}
+                    {isAdminUser(u) ? "Semua" : hasCabangAccess(access.gudang) ? "Ya" : "Tidak"}
                   </td>
                   <td className="px-3 py-2 text-xs text-slate-600">
-                    {access.customer.length ? `${access.customer.length} halaman` : "—"}
+                    {isAdminUser(u) ? "Semua" : hasUtamaAccess(access.gudang) ? "Ya" : "Tidak"}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex justify-end gap-3">
@@ -275,13 +296,34 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
           <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-lg">
             <h3 className="text-lg font-medium">Atur: @{editing}</h3>
             <p className="mt-1 text-xs text-slate-500">
-              Pilih section <strong>Gudang</strong> dan/atau <strong>Customer</strong>, lalu centang halaman yang
-              boleh dibuka. Nama gudang hanya untuk filter data di section Gudang.
+              {editingAdmin
+                ? "Akun admin selalu punya akses Gudang Cabang, Gudang Utama, dan User & Role Management."
+                : "Atur akses Gudang Cabang dan/atau Gudang Utama. Nama gudang hanya untuk filter data."}
             </p>
 
             <fieldset className="mt-4 rounded-lg border border-slate-200 p-3">
-              <legend className="px-1 text-sm font-semibold text-slate-900">Section Gudang</legend>
-              <p className="text-xs text-slate-500">Nama gudang (filter OCR / SKU)</p>
+              <legend className="px-1 text-sm font-semibold text-slate-900">Akses section</legend>
+              <div className="mt-2 space-y-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={editingAdmin || draftCabang}
+                    disabled={editingAdmin}
+                    onChange={(e) => setDraftCabang(e.target.checked)}
+                  />
+                  Gudang Cabang — Rekap SKUS, Buat Surat Keluar, Daftar Surat Keluar (SKUS)
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={editingAdmin || draftUtama}
+                    disabled={editingAdmin}
+                    onChange={(e) => setDraftUtama(e.target.checked)}
+                  />
+                  Gudang Utama — Pengecekkan Gudang Utama, Daftar Surat Keluar (SKUL)
+                </label>
+              </div>
+              <p className="mt-3 text-xs text-slate-500">Nama gudang (filter data)</p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.map((g) => (
                   <label key={g} className="flex items-center gap-2 text-sm">
@@ -298,55 +340,16 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
                   </label>
                 ))}
               </div>
-              <p className="mt-3 text-xs text-slate-500">Halaman portal Gudang</p>
-              <div className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-                {ASSIGNABLE_GUDANG_MODULES.map((m) => (
-                  <label key={m.module} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={draftGudangModules.includes(m.module)}
-                      onChange={(e) => {
-                        setDraftGudangModules((prev) =>
-                          e.target.checked
-                            ? [...prev, m.module]
-                            : prev.filter((x) => x !== m.module)
-                        );
-                      }}
-                    />
-                    {m.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <fieldset className="mt-4 rounded-lg border border-slate-200 p-3">
-              <legend className="px-1 text-sm font-semibold text-slate-900">Section Customer</legend>
-              <p className="text-xs text-slate-500">Halaman portal Customer (data SJ tab Customer)</p>
-              <div className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-                {ASSIGNABLE_CUSTOMER_MODULES.map((m) => (
-                  <label key={m.module} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={draftCustomerModules.includes(m.module)}
-                      onChange={(e) => {
-                        setDraftCustomerModules((prev) =>
-                          e.target.checked
-                            ? [...prev, m.module]
-                            : prev.filter((x) => x !== m.module)
-                        );
-                      }}
-                    />
-                    {m.label}
-                  </label>
-                ))}
-              </div>
             </fieldset>
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 className="rounded-lg border border-slate-200 px-4 py-2 text-sm"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setEditingAdmin(false);
+                }}
                 disabled={saving}
               >
                 Batal
@@ -355,15 +358,16 @@ export function InternalUsersAdmin({ currentUsername = "" }: { currentUsername?:
                 type="button"
                 disabled={
                   saving ||
-                  (!draftGudangModules.length && !draftCustomerModules.length) ||
-                  (draftGudangModules.length > 0 && draftGudang.length === 0)
+                  editingAdmin ||
+                  (!draftCabang && !draftUtama) ||
+                  draftGudang.length === 0
                 }
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 onClick={() =>
                   void patchUser(editing, {
                     gudang: draftGudang,
-                    allowedModulesGudang: draftGudangModules,
-                    allowedModulesCustomer: draftCustomerModules,
+                    allowedModulesGudang: modulesFromSectionAccess(draftCabang, draftUtama),
+                    allowedModulesCustomer: [],
                     status: "ACTIVE",
                   })
                 }

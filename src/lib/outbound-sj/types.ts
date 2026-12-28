@@ -39,6 +39,16 @@ export type OutboundSjDocument = {
   revisionCount: number;
 };
 
+export type OutboundSjHeader = {
+  gudang: string;
+  tanggal: string;
+  noSj: string;
+  noPo: string;
+  noKend: string;
+  kepada: string;
+  alamat: string;
+};
+
 export type OutboundSjLinePatch = {
   lineIndex: number;
   unavailable?: boolean;
@@ -47,6 +57,8 @@ export type OutboundSjLinePatch = {
   isi?: string;
   namaBarang?: string;
   jumlah?: string;
+  skuLengkap?: string;
+  skus?: string;
 };
 
 export type OutboundSjCreateInput = Omit<

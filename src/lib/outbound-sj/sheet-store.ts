@@ -3,39 +3,48 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { google } from "googleapis";
 import { getOutboundSjSpreadsheetId, getOutboundSjTabName } from "@/lib/config/outbound-sj-sheet";
-import { mapSheetApiError } from "@/lib/google-sheets/sheet-values";
+import { SUPPLIER_GUDANG_WAREHOUSE_OPTIONS } from "@/lib/config/supplier-gudang";
+import { isTabSetupCached, markTabSetupCached, tabSetupCacheKey } from "@/lib/google-sheets/tab-setup-cache";
+import { mapSheetApiError, SHEET_QUOTA_USER_MESSAGE } from "@/lib/google-sheets/sheet-values";
 import { createGoogleSheetsAuthClient } from "@/lib/providers/google-workspace/client";
 import { getGoogleExportConfigOptional } from "@/lib/providers/google-workspace/config";
 import { googleConfigForSpreadsheet } from "@/lib/services/sku-rekap-catalog";
+import {
+  isOutboundSjColumnLayout,
+  OUTBOUND_SJ_LAST_COLUMN,
+  OUTBOUND_SJ_SHEET_HEADERS,
+  outboundSjDocumentToSheetRows,
+  outboundSjDocumentsToSheetRows,
+  parseLegacyOutboundSjRow,
+  parseOutboundSjSheetRows,
+} from "@/lib/outbound-sj/lines-sheet";
+import { replaceSheetRows } from "@/lib/google-sheets/sheet-values";
 import type {
   OutboundSjCreateInput,
   OutboundSjDocument,
+  OutboundSjHeader,
   OutboundSjLinePatch,
   OutboundSjStatus,
 } from "@/lib/outbound-sj/types";
 
-const HEADERS = [
-  "doc_id",
-  "status",
-  "created_at",
-  "created_by",
-  "verified_at",
-  "verified_by",
-  "gudang",
-  "tanggal",
-  "no_sj",
-  "no_po",
-  "no_kend",
-  "kepada",
-  "alamat",
-  "lines_json",
-  "skus_drive_url",
-  "skul_drive_url",
-  "revision_drive_url",
-  "revision_count",
-] as const;
+const HEADERS = OUTBOUND_SJ_SHEET_HEADERS;
+const COL_RANGE = `A:${OUTBOUND_SJ_LAST_COLUMN}`;
+const LIST_CACHE_MS = 20_000;
 
-const COL_RANGE = "A:R";
+let listCache: { at: number; docs: OutboundSjDocument[] } | null = null;
+let listInflight: Promise<OutboundSjDocument[]> | null = null;
+
+function cloneDoc(doc: OutboundSjDocument): OutboundSjDocument {
+  return { ...doc, lines: doc.lines.map((line) => ({ ...line })) };
+}
+
+function cloneDocs(docs: OutboundSjDocument[]): OutboundSjDocument[] {
+  return docs.map(cloneDoc);
+}
+
+export function invalidateOutboundSjCache(): void {
+  listCache = null;
+}
 
 function quoteTab(tab: string): string {
   return `'${tab.replace(/'/g, "''")}'`;
@@ -56,6 +65,8 @@ async function sheetsClient() {
 }
 
 async function ensureTab(sheets: ReturnType<typeof google.sheets>, sheetId: string, tab: string) {
+  const cacheKey = tabSetupCacheKey(sheetId, tab, "outbound-sj-columns");
+  if (isTabSetupCached(cacheKey)) return;
   const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId, fields: "sheets.properties.title" });
   if (!meta.data.sheets?.some((s) => s.properties?.title === tab)) {
     await sheets.spreadsheets.batchUpdate({
@@ -65,115 +76,90 @@ async function ensureTab(sheets: ReturnType<typeof google.sheets>, sheetId: stri
   }
   const head = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `${quoteTab(tab)}!A1:${String.fromCharCode("A".charCodeAt(0) + HEADERS.length - 1)}1`,
+    range: `${quoteTab(tab)}!A1:${OUTBOUND_SJ_LAST_COLUMN}1`,
   });
-  const first = String(head.data.values?.[0]?.[0] ?? "").trim().toLowerCase();
+  const headerRow = head.data.values?.[0] ?? [];
+  const first = String(headerRow[0] ?? "").trim().toLowerCase();
   if (first !== "doc_id") {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `${quoteTab(tab)}!A1:${String.fromCharCode("A".charCodeAt(0) + HEADERS.length - 1)}1`,
+      range: `${quoteTab(tab)}!A1:${OUTBOUND_SJ_LAST_COLUMN}1`,
       valueInputOption: "RAW",
       requestBody: { values: [Array.from(HEADERS)] },
     });
-    return;
   }
-  const headerRow = head.data.values?.[0] ?? [];
-  const headers = Array.from(HEADERS);
-  for (let i = 0; i < headers.length; i += 1) {
-    const want = headers[i]!.toLowerCase();
-    if (String(headerRow[i] ?? "").trim().toLowerCase() === want) continue;
-    const col = String.fromCharCode("A".charCodeAt(0) + i);
-    await sheets.spreadsheets.values.update({
-      spreadsheetId: sheetId,
-      range: `${quoteTab(tab)}!${col}1`,
-      valueInputOption: "RAW",
-      requestBody: { values: [[headers[i]]] },
-    });
-  }
+  markTabSetupCached(cacheKey);
 }
 
-function parseRow(rowNumber: number, row: string[]): OutboundSjDocument | null {
-  const docId = String(row[0] ?? "").trim();
-  if (!docId) return null;
-  let lines: OutboundSjDocument["lines"] = [];
-  try {
-    lines = JSON.parse(String(row[13] ?? "[]")) as OutboundSjDocument["lines"];
-  } catch {
-    lines = [];
-  }
-  return {
-    rowNumber,
-    docId,
-    status: (String(row[1] ?? "SKUS_DRAFT").trim() as OutboundSjStatus) || "SKUS_DRAFT",
-    createdAt: String(row[2] ?? ""),
-    createdBy: String(row[3] ?? ""),
-    verifiedAt: String(row[4] ?? ""),
-    verifiedBy: String(row[5] ?? ""),
-    gudang: String(row[6] ?? ""),
-    tanggal: String(row[7] ?? ""),
-    noSj: String(row[8] ?? ""),
-    noPo: String(row[9] ?? ""),
-    noKend: String(row[10] ?? ""),
-    kepada: String(row[11] ?? ""),
-    alamat: String(row[12] ?? ""),
-    lines,
-    skusDriveUrl: String(row[14] ?? "").trim(),
-    skulDriveUrl: String(row[15] ?? "").trim(),
-    revisionDriveUrl: String(row[16] ?? "").trim(),
-    revisionCount: Number.parseInt(String(row[17] ?? "0"), 10) || 0,
-  };
+async function writeOutboundSjSheet(
+  sheets: ReturnType<typeof google.sheets>,
+  sheetId: string,
+  tab: string,
+  docs: OutboundSjDocument[],
+  priorRowCount?: number
+): Promise<void> {
+  const rows = [Array.from(HEADERS), ...outboundSjDocumentsToSheetRows(docs)];
+  await replaceSheetRows(sheets, sheetId, tab, rows, OUTBOUND_SJ_LAST_COLUMN, priorRowCount);
 }
 
-function toValues(doc: OutboundSjDocument): string[] {
-  return [
-    doc.docId,
-    doc.status,
-    doc.createdAt,
-    doc.createdBy,
-    doc.verifiedAt,
-    doc.verifiedBy,
-    doc.gudang,
-    doc.tanggal,
-    doc.noSj,
-    doc.noPo,
-    doc.noKend,
-    doc.kepada,
-    doc.alamat,
-    JSON.stringify(doc.lines),
-    doc.skusDriveUrl ?? "",
-    doc.skulDriveUrl ?? "",
-    doc.revisionDriveUrl ?? "",
-    String(doc.revisionCount ?? 0),
-  ];
+async function fetchOutboundSjDocuments(): Promise<OutboundSjDocument[]> {
+  const { sheets, sheetId, tab } = await sheetsClient();
+  await ensureTab(sheets, sheetId, tab);
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId,
+    range: `${quoteTab(tab)}!A1:${OUTBOUND_SJ_LAST_COLUMN}`,
+  });
+  const values = res.data.values ?? [];
+  const headerRow = values[0] ?? [];
+  const dataRows = values.slice(1);
+  let docs: OutboundSjDocument[] = [];
+  if (isOutboundSjColumnLayout(headerRow)) {
+    docs = parseOutboundSjSheetRows(dataRows);
+  } else {
+    for (let i = 0; i < dataRows.length; i += 1) {
+      const parsed = parseLegacyOutboundSjRow(i + 2, dataRows[i] ?? []);
+      if (parsed) docs.push(parsed);
+    }
+    await writeOutboundSjSheet(sheets, sheetId, tab, docs, values.length);
+  }
+  return docs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+async function loadOutboundSjDocuments(): Promise<OutboundSjDocument[]> {
+  const now = Date.now();
+  if (listCache && now - listCache.at < LIST_CACHE_MS) return cloneDocs(listCache.docs);
+  if (listInflight) return cloneDocs(await listInflight);
+
+  listInflight = (async () => {
+    try {
+      const docs = await fetchOutboundSjDocuments();
+      listCache = { at: Date.now(), docs };
+      return docs;
+    } catch (e) {
+      const mapped = mapSheetApiError(e);
+      if (listCache && mapped.message === SHEET_QUOTA_USER_MESSAGE) {
+        return listCache.docs;
+      }
+      throw mapped;
+    } finally {
+      listInflight = null;
+    }
+  })();
+
+  return cloneDocs(await listInflight);
 }
 
 export async function listOutboundSjDocuments(filter?: {
   status?: OutboundSjStatus | OutboundSjStatus[];
 }): Promise<OutboundSjDocument[]> {
-  try {
-    const { sheets, sheetId, tab } = await sheetsClient();
-    await ensureTab(sheets, sheetId, tab);
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId: sheetId,
-      range: `${quoteTab(tab)}!A2:R`,
-    });
-    const rows = res.data.values ?? [];
-    const statuses = filter?.status
-      ? Array.isArray(filter.status)
-        ? filter.status
-        : [filter.status]
-      : null;
-    const out: OutboundSjDocument[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const parsed = parseRow(i + 2, rows[i] ?? []);
-      if (!parsed) continue;
-      if (statuses && !statuses.includes(parsed.status)) continue;
-      out.push(parsed);
-    }
-    return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  } catch (e) {
-    throw mapSheetApiError(e);
-  }
+  const docs = await loadOutboundSjDocuments();
+  const statuses = filter?.status
+    ? Array.isArray(filter.status)
+      ? filter.status
+      : [filter.status]
+    : null;
+  if (!statuses) return docs;
+  return docs.filter((doc) => statuses.includes(doc.status));
 }
 
 export async function getOutboundSjDocument(docId: string): Promise<OutboundSjDocument | null> {
@@ -207,24 +193,32 @@ export async function createOutboundSjDocument(
     range: `${quoteTab(tab)}!${COL_RANGE}`,
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
-    requestBody: { values: [toValues(doc)] },
+    requestBody: { values: outboundSjDocumentToSheetRows(doc) },
   });
+  invalidateOutboundSjCache();
   return (await getOutboundSjDocument(doc.docId)) ?? doc;
 }
 
 export async function updateOutboundSjRow(doc: OutboundSjDocument): Promise<void> {
-  if (!doc.rowNumber || doc.rowNumber < 2) {
-    const fresh = await getOutboundSjDocument(doc.docId);
-    if (!fresh?.rowNumber) throw new Error("Baris dokumen tidak ditemukan di sheet.");
-    doc.rowNumber = fresh.rowNumber;
-  }
   const { sheets, sheetId, tab } = await sheetsClient();
-  await sheets.spreadsheets.values.update({
+  await ensureTab(sheets, sheetId, tab);
+  const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `${quoteTab(tab)}!A${doc.rowNumber}:R${doc.rowNumber}`,
-    valueInputOption: "RAW",
-    requestBody: { values: [toValues(doc)] },
+    range: `${quoteTab(tab)}!A1:${OUTBOUND_SJ_LAST_COLUMN}`,
   });
+  const values = res.data.values ?? [];
+  const headerRow = values[0] ?? [];
+  const dataRows = values.slice(1);
+  const current = isOutboundSjColumnLayout(headerRow)
+    ? parseOutboundSjSheetRows(dataRows)
+    : dataRows
+        .map((row, i) => parseLegacyOutboundSjRow(i + 2, row))
+        .filter((item): item is OutboundSjDocument => Boolean(item));
+  const index = current.findIndex((item) => item.docId === doc.docId);
+  if (index < 0) throw new Error("Baris dokumen tidak ditemukan di sheet.");
+  current[index] = { ...doc, rowNumber: current[index]!.rowNumber };
+  await writeOutboundSjSheet(sheets, sheetId, tab, current, values.length);
+  invalidateOutboundSjCache();
 }
 
 export async function submitOutboundSjForVerification(
@@ -249,6 +243,42 @@ export async function submitOutboundSjForVerification(
   return doc;
 }
 
+export function applyOutboundSjHeader(
+  doc: OutboundSjDocument,
+  header?: Partial<OutboundSjHeader>
+): OutboundSjDocument {
+  if (!header) return doc;
+  const next = { ...doc };
+  if (header.gudang !== undefined) next.gudang = header.gudang.trim();
+  if (header.tanggal !== undefined) next.tanggal = header.tanggal.trim();
+  if (header.noSj !== undefined) next.noSj = header.noSj.trim();
+  if (header.noPo !== undefined) next.noPo = header.noPo.trim();
+  if (header.noKend !== undefined) next.noKend = header.noKend.trim();
+  if (header.kepada !== undefined) next.kepada = header.kepada.trim();
+  if (header.alamat !== undefined) next.alamat = header.alamat.trim();
+  if (!next.gudang || !next.tanggal || !next.noSj || !next.kepada) {
+    throw new Error("Gudang, tanggal, nomor surat keluar, dan penerima wajib diisi.");
+  }
+  if (!SUPPLIER_GUDANG_WAREHOUSE_OPTIONS.includes(next.gudang as (typeof SUPPLIER_GUDANG_WAREHOUSE_OPTIONS)[number])) {
+    throw new Error(`Gudang "${next.gudang}" tidak dikenali.`);
+  }
+  return next;
+}
+
+export function outboundSjHeaderChanged(doc: OutboundSjDocument, header?: Partial<OutboundSjHeader>): boolean {
+  if (!header) return false;
+  const next = applyOutboundSjHeader(doc, header);
+  return (
+    next.gudang !== doc.gudang ||
+    next.tanggal !== doc.tanggal ||
+    next.noSj !== doc.noSj ||
+    next.noPo !== doc.noPo ||
+    next.noKend !== doc.noKend ||
+    next.kepada !== doc.kepada ||
+    next.alamat !== doc.alamat
+  );
+}
+
 export function applyOutboundSjLinePatches(
   doc: OutboundSjDocument,
   patches: OutboundSjLinePatch[]
@@ -264,6 +294,8 @@ export function applyOutboundSjLinePatches(
     if (patch.isi !== undefined) line.isi = patch.isi;
     if (patch.namaBarang !== undefined) line.namaBarang = patch.namaBarang;
     if (patch.jumlah !== undefined) line.jumlah = patch.jumlah;
+    if (patch.skuLengkap !== undefined) line.skuLengkap = patch.skuLengkap;
+    if (patch.skus !== undefined) line.skus = patch.skus;
     if (line.unavailable && !String(line.keterangan ?? "").trim()) {
       line.keterangan = "Tidak tersedia";
     }
@@ -274,7 +306,7 @@ export function applyOutboundSjLinePatches(
 
 export async function updateOutboundSjDocumentContent(
   docId: string,
-  input: { lines?: OutboundSjDocument["lines"]; kepada?: string; alamat?: string }
+  input: { lines?: OutboundSjDocument["lines"] } & Partial<OutboundSjHeader>
 ): Promise<OutboundSjDocument> {
   const doc = await getOutboundSjDocument(docId);
   if (!doc) throw new Error("Dokumen tidak ditemukan.");
@@ -282,21 +314,22 @@ export async function updateOutboundSjDocumentContent(
   if (!editable.includes(doc.status)) {
     throw new Error("Dokumen tidak bisa diedit pada status ini.");
   }
-  if (input.lines) doc.lines = input.lines;
-  if (input.kepada !== undefined) doc.kepada = input.kepada.trim();
-  if (input.alamat !== undefined) doc.alamat = input.alamat.trim();
-  await updateOutboundSjRow(doc);
-  return doc;
+  const next = applyOutboundSjHeader(doc, input);
+  if (input.lines) next.lines = input.lines;
+  await updateOutboundSjRow(next);
+  return next;
 }
 
 export async function approveOutboundSjAsSkul(
   docId: string,
   verifiedBy: string,
-  options?: { skulDriveUrl?: string }
+  options?: { skulDriveUrl?: string; lines?: OutboundSjDocument["lines"]; header?: Partial<OutboundSjHeader> }
 ): Promise<OutboundSjDocument> {
-  const doc = await getOutboundSjDocument(docId);
-  if (!doc) throw new Error("Dokumen tidak ditemukan.");
-  if (doc.status !== "SKUS_SUBMITTED") throw new Error("Hanya SKUS yang menunggu verifikasi yang bisa disetujui.");
+  const loaded = await getOutboundSjDocument(docId);
+  if (!loaded) throw new Error("Dokumen tidak ditemukan.");
+  if (loaded.status !== "SKUS_SUBMITTED") throw new Error("Hanya SKUS yang menunggu verifikasi yang bisa disetujui.");
+  const doc = applyOutboundSjHeader(loaded, options?.header);
+  if (options?.lines) doc.lines = options.lines;
   const hasUnavailable = doc.lines.some((l) => l.unavailable);
   if (hasUnavailable) {
     throw new Error("Ada barang ditandai tidak tersedia — gunakan Kirim revisi ke gudang, bukan setujui SKUL.");
@@ -309,19 +342,34 @@ export async function approveOutboundSjAsSkul(
   return doc;
 }
 
+export async function updateOutboundSjSkulLines(
+  docId: string,
+  lines: OutboundSjDocument["lines"],
+  options?: { skulDriveUrl?: string }
+): Promise<OutboundSjDocument> {
+  const doc = await getOutboundSjDocument(docId);
+  if (!doc) throw new Error("Dokumen tidak ditemukan.");
+  if (doc.status !== "SKUL") throw new Error("Nama lengkap SKUL hanya bisa dilengkapi pada dokumen SKUL.");
+  doc.lines = lines;
+  if (options?.skulDriveUrl?.trim()) doc.skulDriveUrl = options.skulDriveUrl.trim();
+  await updateOutboundSjRow(doc);
+  return doc;
+}
+
 export async function requestOutboundSjRevision(
   docId: string,
   verifiedBy: string,
   patches: OutboundSjLinePatch[],
-  options: { revisionDriveUrl: string }
+  options: { revisionDriveUrl: string; header?: Partial<OutboundSjHeader> }
 ): Promise<OutboundSjDocument> {
-  const doc = await getOutboundSjDocument(docId);
-  if (!doc) throw new Error("Dokumen tidak ditemukan.");
-  if (doc.status !== "SKUS_SUBMITTED") throw new Error("Hanya SKUS menunggu verifikasi yang bisa direvisi.");
-  let updated = applyOutboundSjLinePatches(doc, patches);
+  const loaded = await getOutboundSjDocument(docId);
+  if (!loaded) throw new Error("Dokumen tidak ditemukan.");
+  if (loaded.status !== "SKUS_SUBMITTED") throw new Error("Hanya SKUS menunggu verifikasi yang bisa direvisi.");
+  const headerChanged = outboundSjHeaderChanged(loaded, options.header);
+  let updated = applyOutboundSjLinePatches(applyOutboundSjHeader(loaded, options.header), patches);
   const marked = updated.lines.filter((l) => l.unavailable);
-  if (!marked.length) {
-    throw new Error("Centang minimal satu barang tidak tersedia, atau setujui sebagai SKUL.");
+  if (!marked.length && !headerChanged) {
+    throw new Error("Ubah gudang, No. PO, alamat, atau data header lain, atau centang barang tidak tersedia.");
   }
   for (const line of marked) {
     if (!String(line.keterangan ?? "").trim()) {

@@ -38,6 +38,11 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
     const lines = parseLines(body.lines);
     const updated = await updateOutboundSjDocumentContent(id, {
       lines,
+      gudang: body.gudang !== undefined ? String(body.gudang) : undefined,
+      tanggal: body.tanggal !== undefined ? String(body.tanggal) : undefined,
+      noSj: body.noSj !== undefined ? String(body.noSj) : undefined,
+      noPo: body.noPo !== undefined ? String(body.noPo) : undefined,
+      noKend: body.noKend !== undefined ? String(body.noKend) : undefined,
       kepada: body.kepada !== undefined ? String(body.kepada) : undefined,
       alamat: body.alamat !== undefined ? String(body.alamat) : undefined,
     });

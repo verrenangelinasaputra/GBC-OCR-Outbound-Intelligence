@@ -2,50 +2,29 @@ import { ModuleListPage } from "@/components/layout/module-list-page";
 import { SpreadsheetModePage, spreadsheetModeActive } from "@/components/layout/spreadsheet-mode-page";
 import { UsersAdminTabs } from "@/components/admin/users-admin-tabs";
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { isInternalSheetAuthEnabled } from "@/lib/config/internal-sheet";
-import { getWarehouseCredentialsSpreadsheetId } from "@/lib/config/credentials-sheet";
-import { getInternalUsersTab } from "@/lib/config/internal-sheet";
 import { prisma } from "@/lib/db";
 import { CreateUserForm } from "@/components/admin/create-user-form";
+import { PORTAL_HOME_HREF } from "@/lib/config/product";
 
 export default async function UsersPage() {
   if (spreadsheetModeActive() && isInternalSheetAuthEnabled()) {
     const session = await getSession();
     const isSuper = session?.roles.includes("SUPER_ADMIN");
     if (!isSuper) {
-      return (
-        <ModuleListPage
-          title="User & Role Management"
-          description="Hanya Super Admin yang dapat mengelola user."
-        >
-          <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Akun Anda tidak memiliki role <strong>SUPER_ADMIN</strong>. Minta admin menambahkan role tersebut di
-            kolom <code className="text-xs">roles</code> pada spreadsheet Users.
-          </p>
-        </ModuleListPage>
-      );
+      redirect(PORTAL_HOME_HREF);
     }
 
     return (
       <ModuleListPage
         title="User & Role Management"
-        description="Akun warehouse & gudang — data sama dengan registrasi GBC Inbound."
+        description="Hanya admin yang dapat mengatur akses Gudang Cabang dan Gudang Utama."
       >
         <p className="mb-4 text-sm text-slate-600">
-          Tab <strong>Warehouse</strong> membaca spreadsheet kredensial yang sama dengan Inbound (registrasi di{" "}
-          <code>/register</code> Inbound atau Outbound menulis baris yang sama). Kolom{" "}
-          <code>gudang_tujuan</code> = gudang yang dipegang kepala gudang. Centang modul Outbound di{" "}
-          <code>allowed_modules_gudang</code> (mis. <code>sku_mapping;outbound_sj</code>). Sheet{" "}
-          <a
-            href={`https://docs.google.com/spreadsheets/d/${getWarehouseCredentialsSpreadsheetId()}/edit`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-blue-600 hover:underline"
-          >
-            {getInternalUsersTab()}
-          </a>
-          .
+          Pilih user, lalu centang akses <strong>Gudang Cabang</strong> dan/atau <strong>Gudang Utama</strong>.
+          Halaman ini hanya untuk admin.
         </p>
         <Suspense fallback={<p className="text-sm text-slate-500">Memuat…</p>}>
           <UsersAdminTabs currentUsername={session?.username ?? ""} />

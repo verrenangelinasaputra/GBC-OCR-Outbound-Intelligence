@@ -2,9 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { outboundSjImageSrc } from "@/lib/outbound-sj/image-url";
 import type { OutboundSjDocument } from "@/lib/outbound-sj/types";
 
-export function OutboundSjDetailActions({ doc }: { doc: OutboundSjDocument }) {
+export function OutboundSjDetailActions({
+  doc,
+  allowSubmit = true,
+}: {
+  doc: OutboundSjDocument;
+  allowSubmit?: boolean;
+}) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -30,7 +37,7 @@ export function OutboundSjDetailActions({ doc }: { doc: OutboundSjDocument }) {
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      {doc.status === "SKUS_DRAFT" && (
+      {allowSubmit && doc.status === "SKUS_DRAFT" && (
         <button
           type="button"
           disabled={loading}
@@ -41,12 +48,16 @@ export function OutboundSjDetailActions({ doc }: { doc: OutboundSjDocument }) {
         </button>
       )}
       <a
-        href={`/api/outbound-sj/${doc.docId}/image`}
+        href={outboundSjImageSrc(doc)}
         target="_blank"
         rel="noreferrer"
         className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
       >
-        {doc.status === "SKUS_DRAFT" ? "Lihat Surat Keluar (draft)" : "Lihat / unduh gambar SK"}
+        {doc.status === "SKUL"
+          ? "Lihat / unduh Surat Keluar"
+          : doc.status === "SKUS_DRAFT"
+            ? "Lihat Pengecekkan Surat Keluar (draft)"
+            : "Lihat / unduh Pengecekkan Surat Keluar"}
       </a>
       {doc.skulDriveUrl ? (
         <a

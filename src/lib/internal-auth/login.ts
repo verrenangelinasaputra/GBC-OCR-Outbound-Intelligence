@@ -9,7 +9,7 @@ export async function loginInternalFromSheet(usernameRaw: string, password: stri
     throw new SupplierAuthError("Username dan password wajib diisi.");
   }
 
-  const account = await findInternalUserByUsername(username);
+  const account = await findInternalUserByUsername(username, { fresh: true });
   if (!account) {
     throw new SupplierAuthError("Username atau password salah.", 401);
   }
